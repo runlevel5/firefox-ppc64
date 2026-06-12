@@ -3948,7 +3948,7 @@ bool CacheIRCompiler::emitGuardBoundFunctionIsConstructor(ObjOperandId objId) {
     return false;
   }
 
-  Address flagsSlot(obj, BoundFunctionObject::offsetOfFlagsSlot());
+  Address flagsSlot(obj, BoundFunctionObject::offsetOfFlagsForJit32());
   masm.branchTest32(Assembler::Zero, flagsSlot,
                     Imm32(BoundFunctionObject::IsConstructorFlag),
                     failure->label());
