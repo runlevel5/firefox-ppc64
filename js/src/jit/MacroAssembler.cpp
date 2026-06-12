@@ -3788,7 +3788,8 @@ void MacroAssembler::outOfLineTruncateSlow(FloatRegister src, Register dest,
 
 #if defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_ARM64) ||     \
     defined(JS_CODEGEN_MIPS32) || defined(JS_CODEGEN_MIPS64) || \
-    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64)
+    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64) || \
+    defined(JS_CODEGEN_PPC64)
   ScratchDoubleScope fpscratch(*this);
   if (widenFloatToDouble) {
     convertFloat32ToDouble(src, fpscratch);
@@ -3827,7 +3828,8 @@ void MacroAssembler::outOfLineTruncateSlow(FloatRegister src, Register dest,
 
 #if defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_ARM64) ||     \
     defined(JS_CODEGEN_MIPS32) || defined(JS_CODEGEN_MIPS64) || \
-    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64)
+    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64) || \
+    defined(JS_CODEGEN_PPC64)
   // Nothing
 #elif defined(JS_CODEGEN_X86) || defined(JS_CODEGEN_X64)
   if (widenFloatToDouble) {
@@ -5339,6 +5341,9 @@ static void MoveDataBlock(MacroAssembler& masm, Register base, int32_t from,
 #  elif defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_MIPS64) || \
       defined(JS_CODEGEN_RISCV64)
   ScratchRegisterScope scratch(masm);
+#  elif defined(JS_CODEGEN_PPC64)
+  UseScratchRegisterScope temps(masm);
+  Register scratch = temps.Acquire();
 #  elif !defined(JS_CODEGEN_NONE)
   const Register scratch = ScratchReg;
 #  else
@@ -5515,6 +5520,12 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
 
 #  ifdef JS_USE_LINK_REGISTER
   // RA is already in its place, just move stack.
+#  ifdef JS_CODEGEN_PPC64
+  // PPC64's LR is not a GPR, so WasmTailCallRAScratchReg is a normal GPR
+  // (r14). We must explicitly move it to LR so the callee's prologue
+  // (pushReturnAddress) saves the correct return address.
+  masm.xs_mtlr(tempForRA);
+#  endif
   masm.addToStackPtr(Imm32(framePushedAtStart + newArgDest));
 #  else
   // Push RA to new frame: store RA, restore temp, and move stack.
@@ -5650,6 +5661,12 @@ static void CollapseWasmFrameSlow(MacroAssembler& masm,
 #  ifdef JS_USE_LINK_REGISTER
   masm.freeStack(reserved);
   // RA is already in its place, just move stack.
+#  ifdef JS_CODEGEN_PPC64
+  // PPC64's LR is not a GPR, so WasmTailCallRAScratchReg is a normal GPR
+  // (r14). We must explicitly move the trampoline address to LR so the
+  // callee returns to the trampoline.
+  masm.xs_mtlr(tempForRA);
+#  endif
   masm.addToStackPtr(Imm32(framePushedAtStart + newArgDest));
 #  else
   // Push RA to new frame: store RA, restore temp, and move stack.
@@ -7426,6 +7443,8 @@ void MacroAssembler::emitPreBarrierFastPath(JSRuntime* rt, MIRType type,
   as_sll_d(temp1, temp1, temp3);
 #elif JS_CODEGEN_RISCV64
   sll(temp1, temp1, temp3);
+#elif JS_CODEGEN_PPC64
+  as_sld(temp1, temp1, temp3);
 #elif JS_CODEGEN_WASM32
   MOZ_CRASH();
 #elif JS_CODEGEN_NONE
@@ -7541,6 +7560,14 @@ void MacroAssembler::debugAssertCanonicalInt32(Register r) {
 #    if defined(JS_CODEGEN_X64) || defined(JS_CODEGEN_ARM64)
     Label ok;
     branchPtr(Assembler::BelowOrEqual, r, ImmWord(UINT32_MAX), &ok);
+    breakpoint();
+    bind(&ok);
+#    elif defined(JS_CODEGEN_PPC64)
+    Label ok;
+    UseScratchRegisterScope temps(asMasm());
+    Register scratch = temps.Acquire();
+    move32SignExtendToPtr(r, scratch);
+    branchPtr(Assembler::Equal, r, scratch, &ok);
     breakpoint();
     bind(&ok);
 #    elif defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_LOONG64)
@@ -8887,6 +8914,13 @@ void MacroAssembler::orderedHashTableLookup(Register setOrMapObj,
   bind(&ok);
 #endif
 
+#if defined(JS_CODEGEN_PPC64)
+  // The hash is a uint32 but may be held sign-extended: a MoveGroup may have
+  // loaded it algebraically as an Int32, and prepareHashBigInt's mul32 leaves
+  // its result sign-extended. Clear the upper bits so the 32-bit HashNumber
+  // passed to Assert{Map,Set}ObjectHash is zero-extended as the ABI requires.
+  as_rldicl(hash, hash, 0, 32);
+#endif
 #ifdef DEBUG
   PushRegsInMask(LiveRegisterSet(RegisterSet::Volatile()));
 
