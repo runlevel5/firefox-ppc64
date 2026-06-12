@@ -1843,10 +1843,19 @@ Value SnapshotIterator::allocationValue(const RValueAllocation& alloc,
       return NullValue();
 
     case RValueAllocation::DOUBLE_REG:
+#if defined(JS_CODEGEN_PPC64)
+      return DoubleValue(fromRegister<double>(alloc.fpuReg().asDouble()));
+#else
       return DoubleValue(fromRegister<double>(alloc.fpuReg()));
+#endif
 
     case RValueAllocation::FLOAT32_REG:
+#if defined(JS_CODEGEN_PPC64)
+      return Float32Value(
+          float(fromRegister<double>(alloc.fpuReg().asDouble())));
+#else
       return Float32Value(fromRegister<float>(alloc.fpuReg()));
+#endif
 
     case RValueAllocation::FLOAT32_STACK:
       return Float32Value(ReadFrameFloat32Slot(fp_, alloc.stackOffset()));

@@ -71,6 +71,18 @@ class MemoryBarrier {
 
   // Standard sets of barriers for atomic loads and stores.
   // See http://gee.cs.oswego.edu/dl/jmm/cookbook.html for more.
+#ifdef JS_CODEGEN_PPC64
+  // POWER is not multi-copy atomic, so a load needs a full barrier (sync) to be
+  // sequentially consistent, not only a store. Put the full barrier before the
+  // access, like the PPC64 ABI mapping of the C++ atomics, because JIT code and
+  // C++ code access the same memory: a C++ store has no full barrier after it.
+  static constexpr MemoryBarrier BeforeLoad() { return Full(); }
+  static constexpr MemoryBarrier AfterLoad() {
+    return MemoryBarrier{MembarLoadLoad, MembarLoadStore};
+  }
+  static constexpr MemoryBarrier BeforeStore() { return Full(); }
+  static constexpr MemoryBarrier AfterStore() { return None(); }
+#else
   static constexpr MemoryBarrier BeforeLoad() {
     return MemoryBarrier{MembarNobits};
   }
@@ -83,6 +95,7 @@ class MemoryBarrier {
   static constexpr MemoryBarrier AfterStore() {
     return MemoryBarrier{MembarStoreLoad};
   }
+#endif
 };
 
 struct Synchronization {

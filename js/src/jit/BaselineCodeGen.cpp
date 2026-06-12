@@ -7277,6 +7277,10 @@ bool BaselineInterpreterGenerator::emitInterpreterLoop() {
   }
 
   // Emit the table.
+#if defined(JS_CODEGEN_PPC64)
+  // The table must not be interrupted by a constant pool.
+  masm.flush();
+#endif
   masm.haltingAlign(sizeof(void*));
 
 #if defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_ARM64) || \

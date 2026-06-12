@@ -18,6 +18,7 @@
 
 #include "mozilla/CheckedInt.h"
 #include "mozilla/DebugOnly.h"
+#include "mozilla/EndianUtils.h"
 
 #include <algorithm>
 #include <utility>
@@ -447,6 +448,8 @@ static int32_t PerformWait(Instance* instance, uint32_t memoryIndex,
   }
 
   MOZ_ASSERT(byteOffset <= SIZE_MAX, "Bounds check is broken");
+  // The memory is little-endian and the wait compares against a native load.
+  value = mozilla::NativeEndian::swapToLittleEndian(value);
   switch (atomics_wait_impl(cx, instance->sharedMemoryBuffer(memoryIndex),
                             size_t(byteOffset), value, timeout)) {
     case FutexThread::WaitResult::OK:
