@@ -129,6 +129,7 @@
 //   includes the padding between entries.
 //
 // void Asm::PatchConstantPoolLoad(void* loadAddr, void* constPoolAddr)
+// (PPC64 takes a third size_t loadOffset argument.)
 //
 //   Re-encode a load of a constant pool entry after the location of the
 //   constant pool is known.
@@ -1248,7 +1249,12 @@ struct AssemblerBufferWithConstantPools : public AssemblerBuffer<Inst> {
         // actually reside there in memory.
         JitSpew(JitSpew_Pools, "Fixing entry %d offset to %zu", idx,
                 codeOffset);
+#if defined(JS_CODEGEN_PPC64)
+        Asm::PatchConstantPoolLoad(inst, (uint8_t*)inst + codeOffset,
+                                   size_t(iter->getOffset()));
+#else
         Asm::PatchConstantPoolLoad(inst, (uint8_t*)inst + codeOffset);
+#endif
       }
 
       // Reset everything to the state that it was in when we started.
@@ -1278,6 +1284,10 @@ struct AssemblerBufferWithConstantPools : public AssemblerBuffer<Inst> {
     }
     flushPool(bytes);
   }
+
+  // Whether the buffer is inside an enterNoPool region, where allocEntry with
+  // pool data is forbidden. Lets emitters choose a poolless fallback sequence.
+  bool poolsInhibited() const { return inhibitPools_ > 0; }
 
   void enterNoPool(size_t maxInst, size_t maxNewDeadlines = 0) {
     // Calling this with a zero arg is pointless.

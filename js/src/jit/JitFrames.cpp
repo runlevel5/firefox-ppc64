@@ -1920,10 +1920,18 @@ Value SnapshotIterator::allocationValue(const RValueAllocation& alloc,
       return ObjectValue(*ionScript_->getNurseryObject(alloc.index()));
 
     case RValueAllocation::DOUBLE_REG:
+#if defined(JS_CODEGEN_PPC64)
+      return DoubleValue(fromRegister<double>(alloc.fpuReg().asDouble()));
+#else
       return DoubleValue(fromRegister<double>(alloc.fpuReg()));
+#endif
 
     case RValueAllocation::FLOAT32_REG:
+#if defined(JS_CODEGEN_PPC64)
+      return DoubleValue(float(fromRegister<double>(alloc.fpuReg().asDouble())));
+#else
       return DoubleValue(fromRegister<float>(alloc.fpuReg()));
+#endif
 
     case RValueAllocation::FLOAT32_STACK:
       return DoubleValue(ReadFrameFloat32Slot(fp_, alloc.stackOffset()));

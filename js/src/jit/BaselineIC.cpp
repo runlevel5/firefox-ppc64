@@ -121,6 +121,8 @@ AllocatableGeneralRegisterSet BaselineICAvailableGeneralRegs(size_t numInputs) {
   MOZ_ASSERT(!regs.has(PseudoStackPointer));
   MOZ_ASSERT(!regs.has(RealStackPointer));
   MOZ_ASSERT(!regs.has(ICTailCallReg));
+#elif defined(JS_CODEGEN_PPC64)
+  regs.take(ICTailCallReg);
 #endif
   regs.take(ICStubReg);
 
@@ -606,6 +608,10 @@ bool FallbackICCodeCompiler::tailCallVMInternal(MacroAssembler& masm,
   TrampolinePtr code = cx->runtime()->jitRuntime()->getVMWrapper(id);
   const VMFunctionData& fun = GetVMFunction(id);
   uint32_t argSize = fun.explicitStackSlots() * sizeof(void*);
+#ifdef JS_CODEGEN_PPC64
+  // The return address is still in LR here.
+  masm.xs_mflr(ICTailCallReg);
+#endif
   masm.storeProfilerCallSiteIfEnabled(ICTailCallReg);
   EmitBaselineTailCallVM(code, masm, argSize);
   return true;
