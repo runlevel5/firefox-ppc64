@@ -7938,6 +7938,13 @@ static void SingleStepCallback(void* arg, jit::Simulator* sim, void* pc) {
   state.fp = (void*)sim->getRegister(jit::Simulator::fp);
   // see WasmTailCallFPScratchReg and CollapseWasmFrameFast
   state.tempFP = (void*)sim->getRegister(jit::Simulator::t0);
+#  elif defined(JS_SIMULATOR_PPC64)
+  state.sp = (void*)sim->getRegister(jit::Simulator::sp);
+  state.lr = (void*)sim->getLR();
+  state.fp = (void*)sim->getRegister(jit::Simulator::fp);
+  // WasmTailCallFPScratchReg = ABINonArgReg3 = r22 holds the unwind FP
+  // during the wasm tail-call collapse window (RestoreFpRa unwind info).
+  state.tempFP = (void*)sim->getRegister(jit::Simulator::r22);
 #  else
 #    error "NYI: Single-step profiling support"
 #  endif

@@ -545,6 +545,15 @@ bool shell::InitOptionParser() {
                              "NUMBER of instructions.",
                              -1) ||
 #endif
+#ifdef JS_SIMULATOR_PPC64
+      !gOptions.addBoolOption('\0', "ppc64-sim-icache-checks",
+                              "Enable icache flush checks in the PPC64 "
+                              "simulator.") ||
+      !gOptions.addIntOption('\0', "ppc64-sim-stop-at", "NUMBER",
+                             "Stop the PPC64 simulator after the given "
+                             "NUMBER of instructions.",
+                             -1) ||
+#endif
       !gOptions.addIntOption(
           '\0', "nursery-size", "SIZE-MB",
           "Set the maximum nursery size for the main runtime in MB",
@@ -1926,6 +1935,15 @@ static bool SetGlobalJITOptions() {
     jit::Simulator::FLAG_riscv_trap_to_simulator_debugger = true;
   }
   int32_t stopAt = gOptions.getIntOption("riscv-sim-stop-at");
+  if (stopAt >= 0) {
+    jit::Simulator::StopSimAt = stopAt;
+  }
+#  elif defined(JS_SIMULATOR_PPC64)
+  if (gOptions.getBoolOption("ppc64-sim-icache-checks")) {
+    jit::SimulatorProcess::ICacheCheckingDisableCount = 0;
+  }
+
+  int32_t stopAt = gOptions.getIntOption("ppc64-sim-stop-at");
   if (stopAt >= 0) {
     jit::Simulator::StopSimAt = stopAt;
   }
