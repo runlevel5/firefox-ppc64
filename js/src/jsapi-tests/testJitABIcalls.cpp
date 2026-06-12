@@ -717,6 +717,11 @@ class JitABICall final : public jsapitest::RuntimeTest,
 #elif defined(JS_CODEGEN_RISCV64)
     Register base = t0;
     regs.take(base);
+#elif defined(JS_CODEGEN_PPC64)
+    // r11 and r12 are the assembler scratch pool and are non-allocatable, so
+    // they cannot hold a value across the generated calls.
+    Register base = r14;
+    regs.take(base);
 #else
 #  error "Unknown architecture!"
 #endif
@@ -759,6 +764,30 @@ class JitABICall final : public jsapitest::RuntimeTest,
   APPLY(TEST_INSTANCE, VMFUN_TO_ALLFUN(__VA_ARGS__))
 
 ALL_FUNCTIONS(TEST_INSTANCE)
+
+// Signatures with more arguments than the native ABI passes in registers,
+// which no function listed above has. Stack arguments are not laid out the same
+// way by every backend (those of Apple's arm64 ABI are packed), so these are
+// limited to the one that has been checked.
+#if defined(JS_CODEGEN_PPC64) && !defined(JS_SIMULATOR)
+TEST_INSTANCE("many integer arguments",
+              int64_t (*)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t,
+                          int64_t, int64_t, int64_t, int64_t, int64_t, int64_t))
+TEST_INSTANCE("many narrow integer arguments",
+              int32_t (*)(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t,
+                          int32_t, int32_t, int32_t, int32_t, int32_t, int32_t))
+TEST_INSTANCE("many mixed arguments",
+              int32_t (*)(void*, int32_t, float, float, int32_t, float, float,
+                          int32_t, float, int32_t, int32_t, int32_t, int32_t,
+                          void*))
+TEST_INSTANCE("many floating point arguments",
+              double (*)(double, float, double, float, double, float, double,
+                         float, double, float, double, float, double, float,
+                         double, float, int32_t, int64_t))
+TEST_INSTANCE("stack arguments before a register argument",
+              double (*)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t,
+                         int64_t, int64_t, int64_t, int64_t, double, float))
+#endif
 
 #if MOZ_IS_GCC
 #  pragma GCC diagnostic pop
