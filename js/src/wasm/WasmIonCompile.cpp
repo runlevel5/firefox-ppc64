@@ -1191,6 +1191,17 @@ class FunctionCompiler {
             : (Instance::offsetInData(
                   moduleEnv_.offsetOfMemoryInstanceData(memoryIndex) +
                   offsetof(MemoryInstanceData, boundsCheckLimit)));
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    // boundsCheckLimit is a pointer-sized (uintptr_t) instance field. A 32-bit
+    // load of it must read the low 32 bits, which live at offset+4 on
+    // big-endian; loading at the field offset would read the always-zero high
+    // word, making every access look out-of-bounds (asm.js, which uses explicit
+    // bounds checks rather than huge-memory guard pages, then returns 0 and
+    // drops stores).
+    if (type == MIRType::Int32) {
+      offset += sizeof(uint32_t);
+    }
+#endif
     AliasSet aliases = !moduleEnv_.memories[memoryIndex].canMovingGrow()
                            ? AliasSet::None()
                            : AliasSet::Load(AliasSet::WasmHeapMeta);
