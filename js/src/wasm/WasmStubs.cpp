@@ -414,6 +414,12 @@ static void SetupABIArguments(MacroAssembler& masm, const FuncExport& fe,
             // wasmLosslessInvoke, and is guarded against in normal JS-API
             // call paths.
             masm.loadUnalignedSimd128(src, iter->fpu());
+#  if defined(JS_CODEGEN_PPC64) && defined(__BYTE_ORDER__) && \
+      __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            // The ExportArg slot holds the little-endian image; byte-reverse
+            // the raw load into the canonical register value.
+            masm.byteReverseSimd128(iter->fpu(), iter->fpu());
+#  endif
             break;
 #else
             MOZ_CRASH("V128 not supported in SetupABIArguments");
@@ -428,8 +434,15 @@ static void SetupABIArguments(MacroAssembler& masm, const FuncExport& fe,
         switch (type) {
           case MIRType::Int32:
             masm.load32(src, scratch);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            // The callee reads an i32 stack argument as 32 bits at the slot
+            // offset; a 64-bit store would put the value in the wrong word.
+            masm.store32(scratch, Address(masm.getStackPointer(),
+                                          iter->offsetFromArgBase()));
+#else
             masm.storePtr(scratch, Address(masm.getStackPointer(),
                                            iter->offsetFromArgBase()));
+#endif
             break;
           case MIRType::Int64: {
             RegisterOrSP sp = masm.getStackPointer();
@@ -460,11 +473,33 @@ static void SetupABIArguments(MacroAssembler& masm, const FuncExport& fe,
             // This is only used by the testing invoke path,
             // wasmLosslessInvoke, and is guarded against in normal JS-API
             // call paths.
+#  if defined(JS_CODEGEN_PPC64) && defined(__BYTE_ORDER__) && \
+      __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            // The ExportArg slot holds the little-endian image, but a v128
+            // stack argument slot holds the raw store of the canonical
+            // value; reverse the 16 bytes while copying through GPRs (ldbrx
+            // reverses each 8-byte half; storing the halves exchanged
+            // completes the reversal). Works on every ISA level.
+            {
+              UseScratchRegisterScope temps(masm);
+              Register addrTmp = temps.Acquire();
+              Register dataTmp = temps.Acquire();
+              int32_t dstOff = iter->offsetFromArgBase();
+              masm.movePtr(ImmWord(src.offset), addrTmp);
+              masm.as_ldbrx(dataTmp, src.base, addrTmp);
+              masm.storePtr(dataTmp,
+                            Address(masm.getStackPointer(), dstOff + 8));
+              masm.movePtr(ImmWord(src.offset + 8), addrTmp);
+              masm.as_ldbrx(dataTmp, src.base, addrTmp);
+              masm.storePtr(dataTmp, Address(masm.getStackPointer(), dstOff));
+            }
+#  else
             ScratchSimd128Scope fpscratch(masm);
             masm.loadUnalignedSimd128(src, fpscratch);
             masm.storeUnalignedSimd128(
                 fpscratch,
                 Address(masm.getStackPointer(), iter->offsetFromArgBase()));
+#  endif
             break;
 #else
             MOZ_CRASH("V128 not supported in SetupABIArguments");
@@ -505,7 +540,18 @@ static void StoreRegisterResult(MacroAssembler& masm, const FuncExport& fe,
           break;
         case ValType::V128:
 #ifdef ENABLE_JIT_SIMD
+#  if defined(JS_CODEGEN_PPC64) && defined(__BYTE_ORDER__) && \
+      __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+          // The result slot holds the little-endian image; byte-reverse the
+          // canonical register value before the raw store.
+          {
+            ScratchSimd128Scope fpscratch(masm);
+            masm.byteReverseSimd128(result.fpr(), fpscratch);
+            masm.storeUnalignedSimd128(fpscratch, Address(loc, 0));
+          }
+#  else
           masm.storeUnalignedSimd128(result.fpr(), Address(loc, 0));
+#  endif
           break;
 #else
           MOZ_CRASH("V128 not supported in StoreABIReturn");
@@ -1166,7 +1212,13 @@ static bool GenerateJitEntry(MacroAssembler& masm, size_t funcExportIndex,
         masm.unboxInt32(argv, target);
         GenPrintIsize(DebugChannel::Function, masm, target);
         if (isStackArg) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+          // Callees read i32 stack arguments as 32 bits at the slot offset; a
+          // 64-bit store would put the value in the wrong word.
+          masm.store32(target, Address(sp, iter->offsetFromArgBase()));
+#else
           masm.storePtr(target, Address(sp, iter->offsetFromArgBase()));
+#endif
         }
         break;
       }
@@ -3109,13 +3161,28 @@ bool wasm::GenerateContBaseFrameStub(jit::MacroAssembler& masm,
       Address src(scratch1, paramsAreaByteOffset);
       if (iter->kind() == ABIArg::Stack) {
         Address dst(masm.getStackPointer(), iter->offsetFromArgBase());
+#ifdef JS_CODEGEN_PPC64
+        // Resume params are written with pointer-width stores (see
+        // visitWasmStoreStackResult), so read the whole slot.
+        if (type == MIRType::Int32) {
+          masm.loadPtr(src, scratch3);
+          masm.store32(scratch3, dst);
+        } else {
+          StackCopy(masm, type, scratch3, src, dst);
+        }
+#else
         StackCopy(masm, type, scratch3, src, dst);
+#endif
       } else {
         // Register argument: load directly into its ABI register.
         switch (iter->kind()) {
           case ABIArg::GPR:
             if (type == MIRType::Int32) {
+#ifdef JS_CODEGEN_PPC64
+              masm.loadPtr(src, iter->gpr());
+#else
               masm.load32(src, iter->gpr());
+#endif
             } else if (type == MIRType::Int64) {
               masm.load64(src, iter->gpr64());
             } else {
@@ -3217,7 +3284,13 @@ bool wasm::GenerateContBaseFrameStub(jit::MacroAssembler& masm,
         Address dst(scratch3, paramsAreaByteOffset);
         switch (result.type().kind()) {
           case ValType::I32:
+#ifdef JS_CODEGEN_PPC64
+            // The resumer reads cont results like stack results, which are
+            // written pointer-width.
+            masm.storePtr(result.gpr(), dst);
+#else
             masm.store32(result.gpr(), dst);
+#endif
             break;
           case ValType::I64:
             masm.store64(result.gpr64(), dst);
@@ -3261,7 +3334,16 @@ bool wasm::GenerateContBaseFrameStub(jit::MacroAssembler& masm,
             masm.getStackPointer(),
             stackAreaSPOffset + static_cast<int32_t>(result.stackOffset()));
         Address dst(scratch3, paramsAreaByteOffset);
+#ifdef JS_CODEGEN_PPC64
+        if (type == MIRType::Int32) {
+          masm.loadPtr(src, scratch2);
+          masm.storePtr(scratch2, dst);
+        } else {
+          StackCopy(masm, type, scratch2, src, dst);
+        }
+#else
         StackCopy(masm, type, scratch2, src, dst);
+#endif
       }
       paramsAreaByteOffset += MIRTypeToABIResultSize(type);
     }

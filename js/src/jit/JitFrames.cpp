@@ -83,7 +83,13 @@ static inline int32_t ReadFrameInt32Slot(JitFrameLayout* fp, int32_t slot) {
 }
 
 static inline bool ReadFrameBooleanSlot(JitFrameLayout* fp, int32_t slot) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  // The slot holds a boolean spilled as an int32; a bool-sized read would
+  // see the zero high byte.
+  return *(int32_t*)AddressOfFrameSlot(fp, slot) != 0;
+#else
   return *(bool*)AddressOfFrameSlot(fp, slot);
+#endif
 }
 
 static uint32_t NumArgAndLocalSlots(const InlineFrameIterator& frame) {

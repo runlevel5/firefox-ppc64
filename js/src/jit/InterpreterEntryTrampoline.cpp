@@ -89,8 +89,13 @@ void JitRuntime::generateBaselineInterpreterEntryTrampoline(
   // Compute in |nargs| the number of Values the caller pushed above ThisV. The
   // loop below then copies ThisV and these Values.
   Label resuming, argsCounted, argsPushed;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  masm.branchTestPtr(Assembler::NonZero, descriptorAddr,
+                     Imm32(FrameDescriptor::IsResumingGenerator), &resuming);
+#else
   masm.branchTest32(Assembler::NonZero, descriptorAddr,
                     Imm32(FrameDescriptor::IsResumingGenerator), &resuming);
+#endif
 
   Label notFunction;
   {
@@ -194,8 +199,13 @@ void JitRuntime::generateBaselineInterpreterEntryTrampoline(
   // resuming a generator we have to propagate the IsResumingGenerator bit so
   // that the callee's prologue dispatches to the resume point.
   Label descriptorPushed, notResuming;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  masm.branchTestPtr(Assembler::Zero, descriptorAddr,
+                     Imm32(FrameDescriptor::IsResumingGenerator), &notResuming);
+#else
   masm.branchTest32(Assembler::Zero, descriptorAddr,
                     Imm32(FrameDescriptor::IsResumingGenerator), &notResuming);
+#endif
   masm.push(FrameDescriptor(FrameType::BaselineInterpreterEntry, /* argc = */ 0,
                             /* hasInlinedICScript = */ false,
                             /* isResumingGenerator = */ true));
