@@ -1,4 +1,6 @@
-// |jit-test| test-also=--riscv-ext=rv64g --ion-eager --ion-offthread-compile=off; skip-variant-if: --riscv-ext=rv64g, !getBuildConfiguration("riscv64")
+// |jit-test| test-also=--riscv-ext=rv64g --ion-eager --ion-offthread-compile=off; skip-variant-if: --riscv-ext=rv64g, !getBuildConfiguration("riscv64"); skip-if: getBuildConfiguration("big-endian")
+// This test asserts little-endian typed-array element order ("Little endian
+// order!"): i16[0] over bytes 0x11,0x22 is 0x2211 on LE and 0x1122 on BE.
 
 function test() {
   var i8 = new Int8Array(4);
