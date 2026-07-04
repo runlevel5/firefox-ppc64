@@ -889,8 +889,16 @@ RegExpRunStatus ExecuteRaw(jit::JitCode* code, const CharT* chars,
   static_assert(static_cast<int32_t>(RegExpRunStatus::Success_NotFound) ==
                 v8::internal::RegExp::kInternalRegExpFailure);
 
-  typedef int (*RegExpCodeSignature)(InputOutputData*);
+  using RegExpCodeSignature = int (*)(InputOutputData*);
+#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+  // PPC64 ELFv1: |code->raw()| is a raw JIT entry, not a function descriptor.
+  // The descriptor is per-call, so it lives on the stack. See MakeELFv1Call.
+  js::jit::ELFv1FunctionDescriptor desc;
+  auto function =
+      js::jit::MakeELFv1Call<RegExpCodeSignature>(code->raw(), &desc);
+#else
   auto function = reinterpret_cast<RegExpCodeSignature>(code->raw());
+#endif
   {
     JS::AutoSuppressGCAnalysis nogc;
     return (RegExpRunStatus)CALL_GENERATED_1(function, &data);
