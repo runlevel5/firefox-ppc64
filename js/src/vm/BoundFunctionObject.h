@@ -150,6 +150,15 @@ class BoundFunctionObject : public NativeObject {
   static constexpr size_t offsetOfFlagsSlot() {
     return getFixedSlotOffset(FlagsSlot);
   }
+  // The payload word of the flags slot, for JIT code that reads the flags
+  // with a 32-bit load.
+  static constexpr size_t offsetOfFlagsForJit32() {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return offsetOfFlagsSlot() + sizeof(int32_t);
+#else
+    return offsetOfFlagsSlot();
+#endif
+  }
   static constexpr size_t offsetOfBoundThisSlot() {
     return getFixedSlotOffset(BoundThisSlot);
   }
