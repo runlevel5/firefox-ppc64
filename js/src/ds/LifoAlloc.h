@@ -364,7 +364,12 @@ class SingleLinkedList {
   }
 };
 
+#if defined(JS_CODEGEN_PPC64)
+// FloatRegisters::SetType is 128 bits wide.
+static const size_t LIFO_ALLOC_ALIGN = 16;
+#else
 static const size_t LIFO_ALLOC_ALIGN = 8;
+#endif
 
 MOZ_ALWAYS_INLINE
 uint8_t* AlignPtr(uint8_t* orig) {
