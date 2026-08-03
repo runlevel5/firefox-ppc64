@@ -966,10 +966,14 @@ void LIRGenerator::visitWasmCompareExchangeHeap(MWasmCompareExchangeHeap* ins) {
   LDefinition maskTemp = LDefinition::BogusTemp();
 
   // PPC64 sub-word wasm CAS uses lbarx/lharx + stbcx./sthcx. (POWER7+);
-  // valueTemp holds the extsb/extsh-canonicalised oldval for cmpw, while
-  // offsetTemp/maskTemp are unused (no round-down + bit-isolate dance).
+  // valueTemp holds the extsb/extsh-canonicalised oldval for cmpw. The
+  // pre-VSX tier's masked-word dance needs all three temps.
   if (ins->access().byteSize() < 4) {
     valueTemp = temp();
+    if (!HasVSX()) {
+      offsetTemp = temp();
+      maskTemp = temp();
+    }
   }
 
   LWasmCompareExchangeHeap* lir = new (alloc())
@@ -994,12 +998,16 @@ void LIRGenerator::visitWasmAtomicExchangeHeap(MWasmAtomicExchangeHeap* ins) {
   }
 
   // PPC64 sub-word wasm atomic exchange uses lbarx/lharx + stbcx./sthcx.
-  // (POWER7+); valueTemp/offsetTemp/maskTemp are never read by the
-  // implementation (see MacroAssembler-ppc64.cpp's AtomicExchange template).
-  // Pass BogusTemp for all three.
+  // (POWER7+) and reads no temps. The pre-VSX tier's masked-word dance
+  // needs all three.
   LDefinition valueTemp = LDefinition::BogusTemp();
   LDefinition offsetTemp = LDefinition::BogusTemp();
   LDefinition maskTemp = LDefinition::BogusTemp();
+  if (ins->access().byteSize() < 4 && !HasVSX()) {
+    valueTemp = temp();
+    offsetTemp = temp();
+    maskTemp = temp();
+  }
 
   LWasmAtomicExchangeHeap* lir = new (alloc())
       LWasmAtomicExchangeHeap(useRegister(base), useRegister(ins->value()),
@@ -1027,10 +1035,19 @@ void LIRGenerator::visitWasmAtomicBinopHeap(MWasmAtomicBinopHeap* ins) {
   // PPC64 sub-word wasm atomic-binop uses lbarx/lharx + stbcx./sthcx.
   // (POWER7+). The fetch-op variant needs valueTemp for the post-op value
   // being condition-stored; the for-effect variant uses an internal
-  // scratch and needs no temps at all. offsetTemp/maskTemp are unused
-  // in either path.
-  if (ins->access().byteSize() < 4 && ins->hasUses()) {
-    valueTemp = temp();
+  // scratch. The pre-VSX tier's masked-word dance needs all three temps
+  // in both variants.
+  if (ins->access().byteSize() < 4) {
+    if (ins->hasUses()) {
+      valueTemp = temp();
+    }
+    if (!HasVSX()) {
+      if (!ins->hasUses()) {
+        valueTemp = temp();
+      }
+      offsetTemp = temp();
+      maskTemp = temp();
+    }
   }
 
   if (!ins->hasUses()) {
