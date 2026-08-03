@@ -490,6 +490,7 @@ enum PPCOpcodes {
   PPC_fmr = 0xFC000090,
   PPC_fmul = 0xFC000032,
   PPC_fmuls = 0xEC000032,
+  PPC_fnabs = 0xFC000110,
   PPC_fneg = 0xFC000050,
   PPC_frim = 0xFC0003D0,
   PPC_frip = 0xFC000390,
@@ -537,12 +538,14 @@ enum PPCOpcodes {
   PPC_stdbrx = 0x7C000528,  // XO=660 (POWER7+)
   PPC_mcrxrx = 0x7C000480,
   PPC_mcrfs = 0xFC000080,
+  PPC_mfcr = 0x7C000026,
   PPC_mfocrf = 0x7C100026,
   PPC_mffs = 0xFC00048E,
   PPC_mfspr = 0x7C0002A6,
   PPC_mfvsrd = 0x7C000066,
   PPC_mtcrf = 0x7C000120,
   PPC_mtfsb0 = 0xFC00008C,
+  PPC_mtfsfi = 0xFC00010C,
   PPC_mtvsrd = 0x7C000166,
   // POWER8+ (ISA 2.07). VSR[XT].dw[0] = sign_ext_64(RA[32:63]).
   // XO=211 at bits 21-30. Combines extsw + mtvsrd into one insn.
@@ -625,6 +628,7 @@ enum PPCOpcodes {
   // assembler exposes them with a uint8_t VR index rather than via the
   // VSR-namespace FloatRegister overloads used for lxvx/stxvx.)
   PPC_lvx = 0x7C0000CE,
+  PPC_lvsl = 0x7C00000C,
   PPC_lxvd2x = 0x7C000698,
   PPC_lxvx = 0x7C000218,
   PPC_mfvsrld = 0x7C000266,
@@ -739,6 +743,7 @@ enum PPCOpcodes {
   PPC_vspltisw = 0x1000038C,    // POWER7+ (XO=908, splat 5-bit SIMM to all 4 i32 lanes)
   PPC_vpopcntb = 0x10000703,
   PPC_vslb = 0x10000104,
+  PPC_vand = 0x10000404,
   PPC_vsld = 0x100005C4,
   PPC_vsldoi = 0x1000002C,
   PPC_vslh = 0x10000144,
@@ -1453,6 +1458,7 @@ class Assembler : public AssemblerShared {
   BufferOffset as_cror(uint8_t t, uint8_t a, uint8_t b);
   BufferOffset as_crorc(uint8_t t, uint8_t a, uint8_t b);
   BufferOffset as_mtcrf(uint32_t mask, Register rs);
+  BufferOffset as_mfcr(Register rd);
   BufferOffset as_mfocrf(Register rd, CRegisterID crfs);
   BufferOffset as_mcrxrx(CRegisterID crt);
 
@@ -1638,6 +1644,7 @@ class Assembler : public AssemblerShared {
   // FP unary.
   BufferOffset as_fabs(FloatRegister rd, FloatRegister rs);
   BufferOffset as_fneg(FloatRegister rd, FloatRegister rs);
+  BufferOffset as_fnabs(FloatRegister rd, FloatRegister rs);
   BufferOffset as_fmr(FloatRegister rd, FloatRegister rs);
   BufferOffset as_fsqrt(FloatRegister rd, FloatRegister rs);
   BufferOffset as_fsqrts(FloatRegister rd, FloatRegister rs);
@@ -1677,6 +1684,7 @@ class Assembler : public AssemblerShared {
 
   // FPSCR operations.
   BufferOffset as_mtfsb0(uint8_t bt);
+  BufferOffset as_mtfsfi(uint8_t bf, uint8_t u);
   BufferOffset as_mcrfs(CRegisterID bf, uint8_t bfa);
 
   // VSX (FPR-only subset).
@@ -1726,6 +1734,7 @@ class Assembler : public AssemblerShared {
   // (low 4 bits of the address are ignored), so the slot's alignment
   // matters for layout but not for trap avoidance.
   BufferOffset as_lvx(uint8_t vrt, Register ra, Register rb);
+  BufferOffset as_lvsl(uint8_t vrt, Register ra, Register rb);
   BufferOffset as_stvx(uint8_t vrs, Register ra, Register rb);
 
   // VSX SIMD register operations (XX3-form / XX1-form / XX2-form).
@@ -1820,6 +1829,7 @@ class Assembler : public AssemblerShared {
   BufferOffset as_vmulld(uint8_t vrt, uint8_t vra, uint8_t vrb);
   // VMX shift (VR0-31 only).
   BufferOffset as_vslb(uint8_t vrt, uint8_t vra, uint8_t vrb);
+  BufferOffset as_vand(uint8_t vrt, uint8_t vra, uint8_t vrb);
   BufferOffset as_vslh(uint8_t vrt, uint8_t vra, uint8_t vrb);
   BufferOffset as_vslw(uint8_t vrt, uint8_t vra, uint8_t vrb);
   BufferOffset as_vsld(uint8_t vrt, uint8_t vra, uint8_t vrb);
@@ -2024,18 +2034,27 @@ class Assembler : public AssemblerShared {
 
   // --- Static capability queries.
   static bool SupportsFloatingPoint() { return true; }
-  static bool SupportsWasmSimd() { return true; }
+  // Wasm SIMD is VSX-based; the pre-VSX tier (970/G5) has no v128 support
+  // (VMX alone lacks the 2x64 lanes and unaligned loads the port relies on).
+  static bool SupportsWasmSimd() { return HasVSX(); }
   static bool SupportsUnalignedAccesses() { return true; }
-  static bool SupportsFastUnalignedFPAccesses() { return true; }
   static bool SupportsAndNot() { return true; }
+  // Also the runtime gate for the 16-byte (v128) tier of the inline wasm
+  // memory.copy/init expansion; the pre-VSX tier has no v128 loads/stores,
+  // and its unaligned scalar FP accesses are not reliably fast either.
+  static bool SupportsFastUnalignedFPAccesses() { return HasVSX(); }
   // POWER9 has scalar FP16 hardware (xscvdphp/xscvhpdp); POWER8 doesn't.
   // Runtime-gate like x86's SupportsFloat32To16 (which keys off F16C).
   static bool SupportsFloat64To16() { return HasPOWER9(); }
   static bool SupportsFloat32To16() { return HasPOWER9(); }
-  static bool HasRoundInstruction(RoundingMode) {
+  static bool HasRoundInstruction(RoundingMode mode) {
     // friz, frip and frim are exact. frin rounds ties away from zero, so
-    // ties-to-even uses VSX xsrdpic, which rounds in the FPSCR mode.
-    return true;
+    // ties-to-even needs VSX xsrdpic, which rounds in the FPSCR mode.
+    if (mode == RoundingMode::NearestTiesToEven) {
+      return HasVSX();
+    }
+    return mode == RoundingMode::TowardsZero || mode == RoundingMode::Up ||
+           mode == RoundingMode::Down;
   }
 
  protected:
