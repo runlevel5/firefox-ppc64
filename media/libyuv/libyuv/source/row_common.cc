@@ -99,7 +99,15 @@ static __inline uint32_t Clamp10(int32_t val) {
 static inline void WRITEWORD(uint8_t* p, uint32_t v) {
   memcpy(p, &v, 4);
 }
+static inline void WRITEWORD16(uint8_t* p, uint32_t v) {
+  uint16_t w = (uint16_t)v;
+  memcpy(p, &w, 2);
+}
 #else
+static inline void WRITEWORD16(uint8_t* p, uint32_t v) {
+  p[0] = (uint8_t)(v & 255);
+  p[1] = (uint8_t)((v >> 8) & 255);
+}
 static inline void WRITEWORD(uint8_t* p, uint32_t v) {
   p[0] = (uint8_t)(v & 255);
   p[1] = (uint8_t)((v >> 8) & 255);
@@ -376,7 +384,7 @@ void ARGBToRGB565Row_C(const uint8_t* src_argb, uint8_t* dst_rgb, int width) {
     uint8_t b0 = src_argb[0] >> 3;
     uint8_t g0 = src_argb[1] >> 2;
     uint8_t r0 = src_argb[2] >> 3;
-    *(uint16_t*)(dst_rgb) = STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 11));
+    WRITEWORD16(dst_rgb, b0 | (g0 << 5) | (r0 << 11));
   }
 }
 
@@ -402,10 +410,8 @@ void ARGBToRGB565DitherRow_C(const uint8_t* src_argb,
     uint8_t b1 = STATIC_CAST(uint8_t, clamp255(src_argb[4] + dither1) >> 3);
     uint8_t g1 = STATIC_CAST(uint8_t, clamp255(src_argb[5] + dither1) >> 2);
     uint8_t r1 = STATIC_CAST(uint8_t, clamp255(src_argb[6] + dither1) >> 3);
-    *(uint16_t*)(dst_rgb + 0) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 11));
-    *(uint16_t*)(dst_rgb + 2) =
-        STATIC_CAST(uint16_t, b1 | (g1 << 5) | (r1 << 11));
+    WRITEWORD16(dst_rgb, b0 | (g0 << 5) | (r0 << 11));
+    WRITEWORD16(dst_rgb + 2, b1 | (g1 << 5) | (r1 << 11));
     dst_rgb += 4;
     src_argb += 8;
   }
@@ -414,7 +420,7 @@ void ARGBToRGB565DitherRow_C(const uint8_t* src_argb,
     uint8_t b0 = STATIC_CAST(uint8_t, clamp255(src_argb[0] + dither0) >> 3);
     uint8_t g0 = STATIC_CAST(uint8_t, clamp255(src_argb[1] + dither0) >> 2);
     uint8_t r0 = STATIC_CAST(uint8_t, clamp255(src_argb[2] + dither0) >> 3);
-    *(uint16_t*)(dst_rgb) = STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 11));
+    WRITEWORD16(dst_rgb, b0 | (g0 << 5) | (r0 << 11));
   }
 }
 
@@ -429,10 +435,8 @@ void ARGBToARGB1555Row_C(const uint8_t* src_argb, uint8_t* dst_rgb, int width) {
     uint8_t g1 = src_argb[5] >> 3;
     uint8_t r1 = src_argb[6] >> 3;
     uint8_t a1 = src_argb[7] >> 7;
-    *(uint16_t*)(dst_rgb + 0) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 10) | (a0 << 15));
-    *(uint16_t*)(dst_rgb + 2) =
-        STATIC_CAST(uint16_t, b1 | (g1 << 5) | (r1 << 10) | (a1 << 15));
+    WRITEWORD16(dst_rgb, b0 | (g0 << 5) | (r0 << 10) | (a0 << 15));
+    WRITEWORD16(dst_rgb + 2, b1 | (g1 << 5) | (r1 << 10) | (a1 << 15));
     dst_rgb += 4;
     src_argb += 8;
   }
@@ -441,8 +445,7 @@ void ARGBToARGB1555Row_C(const uint8_t* src_argb, uint8_t* dst_rgb, int width) {
     uint8_t g0 = src_argb[1] >> 3;
     uint8_t r0 = src_argb[2] >> 3;
     uint8_t a0 = src_argb[3] >> 7;
-    *(uint16_t*)(dst_rgb) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 10) | (a0 << 15));
+    WRITEWORD16(dst_rgb, b0 | (g0 << 5) | (r0 << 10) | (a0 << 15));
   }
 }
 
@@ -457,10 +460,8 @@ void ARGBToARGB4444Row_C(const uint8_t* src_argb, uint8_t* dst_rgb, int width) {
     uint8_t g1 = src_argb[5] >> 4;
     uint8_t r1 = src_argb[6] >> 4;
     uint8_t a1 = src_argb[7] >> 4;
-    *(uint16_t*)(dst_rgb + 0) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 4) | (r0 << 8) | (a0 << 12));
-    *(uint16_t*)(dst_rgb + 2) =
-        STATIC_CAST(uint16_t, b1 | (g1 << 4) | (r1 << 8) | (a1 << 12));
+    WRITEWORD16(dst_rgb, b0 | (g0 << 4) | (r0 << 8) | (a0 << 12));
+    WRITEWORD16(dst_rgb + 2, b1 | (g1 << 4) | (r1 << 8) | (a1 << 12));
     dst_rgb += 4;
     src_argb += 8;
   }
@@ -469,8 +470,7 @@ void ARGBToARGB4444Row_C(const uint8_t* src_argb, uint8_t* dst_rgb, int width) {
     uint8_t g0 = src_argb[1] >> 4;
     uint8_t r0 = src_argb[2] >> 4;
     uint8_t a0 = src_argb[3] >> 4;
-    *(uint16_t*)(dst_rgb) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 4) | (r0 << 8) | (a0 << 12));
+    WRITEWORD16(dst_rgb, b0 | (g0 << 4) | (r0 << 8) | (a0 << 12));
   }
 }
 
@@ -2444,10 +2444,8 @@ void I422ToARGB4444Row_C(const uint8_t* src_y,
     b1 = b1 >> 4;
     g1 = g1 >> 4;
     r1 = r1 >> 4;
-    *(uint16_t*)(dst_argb4444 + 0) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 4) | (r0 << 8) | 0xf000);
-    *(uint16_t*)(dst_argb4444 + 2) =
-        STATIC_CAST(uint16_t, b1 | (g1 << 4) | (r1 << 8) | 0xf000);
+    WRITEWORD16(dst_argb4444, b0 | (g0 << 4) | (r0 << 8) | 0xf000);
+    WRITEWORD16(dst_argb4444 + 2, b1 | (g1 << 4) | (r1 << 8) | 0xf000);
     src_y += 2;
     src_u += 1;
     src_v += 1;
@@ -2458,8 +2456,7 @@ void I422ToARGB4444Row_C(const uint8_t* src_y,
     b0 = b0 >> 4;
     g0 = g0 >> 4;
     r0 = r0 >> 4;
-    *(uint16_t*)(dst_argb4444) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 4) | (r0 << 8) | 0xf000);
+    WRITEWORD16(dst_argb4444, b0 | (g0 << 4) | (r0 << 8) | 0xf000);
   }
 }
 
@@ -2485,10 +2482,8 @@ void I422ToARGB1555Row_C(const uint8_t* src_y,
     b1 = b1 >> 3;
     g1 = g1 >> 3;
     r1 = r1 >> 3;
-    *(uint16_t*)(dst_argb1555 + 0) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 10) | 0x8000);
-    *(uint16_t*)(dst_argb1555 + 2) =
-        STATIC_CAST(uint16_t, b1 | (g1 << 5) | (r1 << 10) | 0x8000);
+    WRITEWORD16(dst_argb1555, b0 | (g0 << 5) | (r0 << 10) | 0x8000);
+    WRITEWORD16(dst_argb1555 + 2, b1 | (g1 << 5) | (r1 << 10) | 0x8000);
     src_y += 2;
     src_u += 1;
     src_v += 1;
@@ -2499,8 +2494,7 @@ void I422ToARGB1555Row_C(const uint8_t* src_y,
     b0 = b0 >> 3;
     g0 = g0 >> 3;
     r0 = r0 >> 3;
-    *(uint16_t*)(dst_argb1555) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 10) | 0x8000);
+    WRITEWORD16(dst_argb1555, b0 | (g0 << 5) | (r0 << 10) | 0x8000);
   }
 }
 
@@ -2526,10 +2520,8 @@ void I422ToRGB565Row_C(const uint8_t* src_y,
     b1 = b1 >> 3;
     g1 = g1 >> 2;
     r1 = r1 >> 3;
-    *(uint16_t*)(dst_rgb565 + 0) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 11));
-    *(uint16_t*)(dst_rgb565 + 2) =
-        STATIC_CAST(uint16_t, b1 | (g1 << 5) | (r1 << 11));
+    WRITEWORD16(dst_rgb565, b0 | (g0 << 5) | (r0 << 11));
+    WRITEWORD16(dst_rgb565 + 2, b1 | (g1 << 5) | (r1 << 11));
     src_y += 2;
     src_u += 1;
     src_v += 1;
@@ -2540,8 +2532,7 @@ void I422ToRGB565Row_C(const uint8_t* src_y,
     b0 = b0 >> 3;
     g0 = g0 >> 2;
     r0 = r0 >> 3;
-    *(uint16_t*)(dst_rgb565 + 0) =
-        STATIC_CAST(uint16_t, b0 | (g0 << 5) | (r0 << 11));
+    WRITEWORD16(dst_rgb565, b0 | (g0 << 5) | (r0 << 11));
   }
 }
 
@@ -2656,12 +2647,8 @@ void NV12ToRGB565Row_C(const uint8_t* src_y,
     b1 = b1 >> 3;
     g1 = g1 >> 2;
     r1 = r1 >> 3;
-    *(uint16_t*)(dst_rgb565 + 0) = STATIC_CAST(uint16_t, b0) |
-                                   STATIC_CAST(uint16_t, g0 << 5) |
-                                   STATIC_CAST(uint16_t, r0 << 11);
-    *(uint16_t*)(dst_rgb565 + 2) = STATIC_CAST(uint16_t, b1) |
-                                   STATIC_CAST(uint16_t, g1 << 5) |
-                                   STATIC_CAST(uint16_t, r1 << 11);
+    WRITEWORD16(dst_rgb565, b0 | (g0 << 5) | (r0 << 11));
+    WRITEWORD16(dst_rgb565 + 2, b1 | (g1 << 5) | (r1 << 11));
     src_y += 2;
     src_uv += 2;
     dst_rgb565 += 4;  // Advance 2 pixels.
@@ -2671,9 +2658,7 @@ void NV12ToRGB565Row_C(const uint8_t* src_y,
     b0 = b0 >> 3;
     g0 = g0 >> 2;
     r0 = r0 >> 3;
-    *(uint16_t*)(dst_rgb565) = STATIC_CAST(uint16_t, b0) |
-                               STATIC_CAST(uint16_t, g0 << 5) |
-                               STATIC_CAST(uint16_t, r0 << 11);
+    WRITEWORD16(dst_rgb565, b0 | (g0 << 5) | (r0 << 11));
   }
 }
 
