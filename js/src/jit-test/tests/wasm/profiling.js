@@ -114,6 +114,12 @@ this,
 // A few math builtins.
 for (let type of ['f32', 'f64']) {
     for (let func of ['ceil', 'floor', 'nearest', 'trunc']) {
+        // PPC64 inlines ceil/floor/trunc as frip/frim/friz and nearest as
+        // xsrdpic (see Assembler-ppc64.h HasRoundInstruction), so no builtin
+        // thunk frames exist to profile.
+        if (getBuildConfiguration("ppc64")) {
+            continue;
+        }
         test(`(module
             (func (export "") (param ${type}) (result ${type})
                 local.get 0

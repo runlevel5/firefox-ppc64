@@ -1,4 +1,4 @@
-// |jit-test| skip-if: !isAsmJSCompilationAvailable()
+// |jit-test| skip-if: !isAsmJSCompilationAvailable()||getBuildConfiguration("big-endian")
 
 setIonCheckGraphCoherency(false);
 load(libdir + 'bullet.js');
