@@ -13,7 +13,8 @@
 
 #include "src/dsp/dsp.h"
 
-#if defined(WEBP_USE_VSX) && !defined(WEBP_REDUCE_SIZE)
+// The 64-bit lane arithmetic needs VSX, so AltiVec-only targets get the stub.
+#if defined(WEBP_USE_VSX) && defined(__VSX__) && !defined(WEBP_REDUCE_SIZE)
 
 #include <altivec.h>
 #include <assert.h>
