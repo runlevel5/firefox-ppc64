@@ -29,7 +29,7 @@
     #include <lasxintrin.h>
 #elif SK_CPU_LSX_LEVEL >= SK_CPU_LSX_LEVEL_LSX
     #include <lsxintrin.h>
-#elif defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#elif defined(SK_CPU_PPC) && defined(__VSX__)
     #include <altivec.h>
 #endif
 
@@ -262,7 +262,7 @@ static void decode_packed_coordinates_and_weight(U32 packed, Out* v0, Out* v1, O
         }
     }
 
-#elif defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#elif defined(SK_CPU_PPC) && defined(__VSX__)
 
     // Helper: scalar uint32_t -> 16-byte vector with x in low 32 bits, zero elsewhere.
     // Equivalent of x86's _mm_cvtsi32_si128.
@@ -375,9 +375,16 @@ static void decode_packed_coordinates_and_weight(U32 packed, Out* v0, Out* v1, O
 
             // Splat each x weight 4x (for each color channel) as wr for pixels on the right at x1,
             // and sixteen minus that as wl for pixels on the left at x0.
+            // (The weight is the low byte of each 32-bit lane.)
+        #if defined(SK_CPU_BENDIAN)
+            const __vector unsigned char wr_mask = (__vector unsigned char){
+                3,3,3,3, 7,7,7,7, 11,11,11,11, 15,15,15,15
+            };
+        #else
             const __vector unsigned char wr_mask = (__vector unsigned char){
                 0,0,0,0, 4,4,4,4, 8,8,8,8, 12,12,12,12
             };
+        #endif
             __vector unsigned char wr = vec_perm((__vector unsigned char)wx,
                                                   (__vector unsigned char)wx, wr_mask);
             __vector unsigned char wl = vec_sub(vec_splats((unsigned char)16), wr);
