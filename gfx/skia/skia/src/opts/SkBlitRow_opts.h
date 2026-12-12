@@ -68,6 +68,50 @@
     }
 #endif
 
+#if defined(SK_CPU_PPC_VMX)
+    #include "src/base/SkVMX.h"
+
+    // Native VSX/AltiVec port of SkPMSrcOver_SSE2.
+    // Same algorithm: src + dst*(256-srcAlpha)/256.
+    static inline __vector unsigned char SkPMSrcOver_VSX(__vector unsigned char src,
+                                                         __vector unsigned char dst) {
+        __vector unsigned int src_u32 = (__vector unsigned int)src;
+        __vector unsigned int dst_u32 = (__vector unsigned int)dst;
+
+        // scale = 256 - alpha  (per 32-bit lane). The rows are device pixels in
+        // memory order, so alpha is the last byte of a pixel: the top 8 bits of
+        // a lane on little-endian, the low 8 bits on big-endian. Everything
+        // after this treats the four byte lanes alike.
+    #if defined(SK_CPU_BENDIAN)
+        __vector unsigned int srcA = vec_and(src_u32, vec_splats(0xFFu));
+    #else
+        __vector unsigned int srcA = vec_sr(src_u32, vec_splats(24u));
+    #endif
+        __vector unsigned int scale = vec_sub(vec_splats((unsigned int)256), srcA);
+        // scale_x2 = (scale << 16) | scale  -- splat the scale into both 16-bit halves
+        __vector unsigned int scale_x2 = vec_or(vec_sl(scale, vec_splats(16u)), scale);
+
+        const __vector unsigned int rb_mask = vec_splats(0x00FF00FFu);
+
+        // rb = (dst & 0x00FF00FF) * scale_x2 >> 8   (R and B channels in 16-bit lanes)
+        __vector unsigned short rb = (__vector unsigned short)vec_and(rb_mask, dst_u32);
+        rb = vec_mul(rb, (__vector unsigned short)scale_x2);
+        rb = vec_sr(rb, vec_splats((unsigned short)8));
+
+        // ga = (dst >> 8) * scale_x2  then mask out the rb channels
+        __vector unsigned short ga = vec_sr((__vector unsigned short)dst_u32,
+                                            vec_splats((unsigned short)8));
+        ga = vec_mul(ga, (__vector unsigned short)scale_x2);
+        // andc(ga, rb_mask) = ga & ~rb_mask  -- keep only G and A channels in 16-bit lanes
+        __vector unsigned int ga_u32 = vec_andc((__vector unsigned int)ga, rb_mask);
+
+        // result = src + adds_epu8(rb | ga)
+        __vector unsigned char merged =
+            (__vector unsigned char)vec_or((__vector unsigned int)rb, ga_u32);
+        return vec_adds(src, merged);
+    }
+#endif
+
 #if SK_CPU_X64_LEVEL >= SK_CPU_X64_LEVEL_SSE2
     #include <immintrin.h>
 
@@ -176,6 +220,20 @@ inline void blit_row_s32a_opaque(SkPMColor* dst, const SkPMColor* src, int len, 
     }
 #endif
 
+#if defined(SK_CPU_PPC_VMX)
+    SK_VMX_ALIGN_DST(dst, len,
+                     (*dst = BE_CONVERT(SkPMSrcOver(BE_CONVERT(*src), BE_CONVERT(*dst))),
+                      src++, dst++, len--));
+    while (len >= 4) {
+        __vector unsigned char vsrc = sk_vmx_loadu(src);
+        __vector unsigned char vdst = sk_vmx_loadu(dst);
+        sk_vmx_store_dst(SkPMSrcOver_VSX(vsrc, vdst), dst);
+        src += 4;
+        dst += 4;
+        len -= 4;
+    }
+#endif
+
 #if SK_CPU_X64_LEVEL >= SK_CPU_X64_LEVEL_SSE2
     while (len >= 4) {
         _mm_storeu_si128((__m128i*)dst, SkPMSrcOver_SSE2(_mm_loadu_si128((const __m128i*)src),
@@ -232,7 +290,10 @@ inline void blit_row_s32a_opaque(SkPMColor* dst, const SkPMColor* src, int len, 
 #endif
 
     while (len --> 0) {
-        *dst = SkPMSrcOver(*src, *dst);
+        // These rows are device pixels, so they are in memory order. The blend
+        // itself is per-byte-lane and so order agnostic, but the source alpha
+        // SkPMSrcOver reads is not.
+        *dst = BE_CONVERT(SkPMSrcOver(BE_CONVERT(*src), BE_CONVERT(*dst)));
         src++;
         dst++;
     }
@@ -258,7 +319,10 @@ inline void blit_row_color32(SkPMColor* dst, int count, SkPMColor color) {
         // to color to get the result.
         U8 s = sk_bit_cast<U8>(src),
            a = U8(invA);
-        U16 c = skvx::cast<uint16_t>(sk_bit_cast<U8>(U32(color))),
+        // The byte view of src is the in-memory order, so the additive color
+        // term must be converted to the same order on big-endian. The alpha
+        // extraction above uses the unconverted value.
+        U16 c = skvx::cast<uint16_t>(sk_bit_cast<U8>(U32(BE_CONVERT(color)))),
             r = (mull(s,a) >> 8) + c;
         return sk_bit_cast<U32>(skvx::cast<uint8_t>(r));
     };

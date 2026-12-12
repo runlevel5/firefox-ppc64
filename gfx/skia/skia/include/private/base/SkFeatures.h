@@ -77,6 +77,14 @@
   #define SK_CPU_PPC 1
 #endif
 
+// The PowerPC vector kernels are built when the target baseline has VSX, or
+// has only AltiVec (VMX) on big-endian, e.g. the PowerPC 970. Inside them,
+// __VSX__ selects the VSX instructions wherever they do better than AltiVec.
+#if defined(SK_CPU_PPC) && \
+        (defined(__VSX__) || (defined(__ALTIVEC__) && defined(__BIG_ENDIAN__)))
+  #define SK_CPU_PPC_VMX 1
+#endif
+
 /**
  *  SK_CPU_X64_LEVEL
  *
