@@ -50,7 +50,7 @@
         #include <arm_neon.h>
     #elif defined(__wasm_simd128__)
         #include <wasm_simd128.h>
-    #elif defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+    #elif defined(SK_CPU_PPC) && defined(__VSX__)
         #include <altivec.h>
     #elif SK_CPU_LSX_LEVEL >= SK_CPU_LSX_LEVEL_LASX
         #include <lasxintrin.h>
@@ -509,7 +509,7 @@ SINT Vec<N,T> if_then_else(const Vec<N,M<T>>& cond, const Vec<N,T>& t, const Vec
                                               sk_bit_cast<uint8x16_t>(e)));
     }
 #endif
-#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__)
     if constexpr (N*sizeof(T) == 16) {
         return sk_bit_cast<Vec<N,T>>(
                 vec_sel(sk_bit_cast<__vector unsigned char>(e),
@@ -588,7 +588,7 @@ SINT bool any(const Vec<N,T>& x) {
         return retv[0] != 0b0000;
     }
 #endif
-#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__)
     if constexpr (N*sizeof(T) == 16) {
         return vec_any_ne(sk_bit_cast<__vector unsigned int>(x), vec_splats(0u));
     }
@@ -636,7 +636,7 @@ SINT bool all(const Vec<N,T>& x) {
         return retv[0] == 0b1111;
     }
 #endif
-#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__)
     // Only for 32-bit lanes: a 32-bit compare would accept a narrower lane
     // that is zero next to one that is not.
     if constexpr (N == 4 && sizeof(T) == 4) {
@@ -668,7 +668,7 @@ SINT T min(const Vec<N,T>& x) { return std::min(min(x.lo), min(x.hi)); }
 SINT T max(const Vec<N,T>& x) { return std::max(max(x.lo), max(x.hi)); }
 
 SINT Vec<N,T> min(const Vec<N,T>& x, const Vec<N,T>& y) {
-#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__)
     if constexpr (N*sizeof(T) == 16) {
         return sk_bit_cast<Vec<N,T>>(vec_min(to_vext(x), to_vext(y)));
     }
@@ -676,7 +676,7 @@ SINT Vec<N,T> min(const Vec<N,T>& x, const Vec<N,T>& y) {
     return naive_if_then_else(y < x, y, x);
 }
 SINT Vec<N,T> max(const Vec<N,T>& x, const Vec<N,T>& y) {
-#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#if SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__)
     if constexpr (N*sizeof(T) == 16) {
         return sk_bit_cast<Vec<N,T>>(vec_max(to_vext(x), to_vext(y)));
     }
@@ -994,7 +994,7 @@ SIN Vec<N,uint16_t> mulhi(const Vec<N,uint16_t>& x,
     } else { // N > 8
         return join(mulhi(x.lo, y.lo), mulhi(x.hi, y.hi));
     }
-#elif SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#elif SKVX_USE_SIMD && defined(SK_CPU_PPC) && defined(__VSX__)
     if constexpr (N == 8) {
         // u16*u16 -> u32 even/odd products (vmuleuh/vmulouh), then gather the
         // high 16 bits of each back into sequential lanes. Same idiom as the
@@ -1003,10 +1003,17 @@ SIN Vec<N,uint16_t> mulhi(const Vec<N,uint16_t>& x,
         __vector unsigned short ys = sk_bit_cast<__vector unsigned short>(y);
         __vector unsigned int even = vec_vmuleuh(xs, ys);
         __vector unsigned int odd  = vec_vmulouh(xs, ys);
+    #if defined(SK_CPU_BENDIAN)
+        const __vector unsigned char hi = {
+            0x00,0x01, 0x10,0x11,  0x04,0x05, 0x14,0x15,
+            0x08,0x09, 0x18,0x19,  0x0C,0x0D, 0x1C,0x1D
+        };
+    #else
         const __vector unsigned char hi = {
             0x02,0x03, 0x12,0x13,  0x06,0x07, 0x16,0x17,
             0x0A,0x0B, 0x1A,0x1B,  0x0E,0x0F, 0x1E,0x1F
         };
+    #endif
         return sk_bit_cast<Vec<8,uint16_t>>(
             vec_perm((__vector unsigned char)even, (__vector unsigned char)odd, hi));
     } else if constexpr (N < 8) {

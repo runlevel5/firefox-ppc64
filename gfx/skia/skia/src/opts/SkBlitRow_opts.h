@@ -68,7 +68,7 @@
     }
 #endif
 
-#if defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#if defined(SK_CPU_PPC) && defined(__VSX__)
     #include <altivec.h>
 
     // Native VSX/AltiVec port of SkPMSrcOver_SSE2.
@@ -78,9 +78,16 @@
         __vector unsigned int src_u32 = (__vector unsigned int)src;
         __vector unsigned int dst_u32 = (__vector unsigned int)dst;
 
-        // scale = 256 - (src >> 24)  (per 32-bit lane)
-        __vector unsigned int scale = vec_sub(vec_splats((unsigned int)256),
-                                              vec_sr(src_u32, vec_splats(24u)));
+        // scale = 256 - alpha  (per 32-bit lane). The rows are device pixels in
+        // memory order, so alpha is the last byte of a pixel: the top 8 bits of
+        // a lane on little-endian, the low 8 bits on big-endian. Everything
+        // after this treats the four byte lanes alike.
+    #if defined(SK_CPU_BENDIAN)
+        __vector unsigned int srcA = vec_and(src_u32, vec_splats(0xFFu));
+    #else
+        __vector unsigned int srcA = vec_sr(src_u32, vec_splats(24u));
+    #endif
+        __vector unsigned int scale = vec_sub(vec_splats((unsigned int)256), srcA);
         // scale_x2 = (scale << 16) | scale  -- splat the scale into both 16-bit halves
         __vector unsigned int scale_x2 = vec_or(vec_sl(scale, vec_splats(16u)), scale);
 
@@ -213,7 +220,7 @@ inline void blit_row_s32a_opaque(SkPMColor* dst, const SkPMColor* src, int len, 
     }
 #endif
 
-#if defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#if defined(SK_CPU_PPC) && defined(__VSX__)
     while (len >= 4) {
         __vector unsigned char vsrc = vec_xl(0, (const unsigned char*)src);
         __vector unsigned char vdst = vec_xl(0, (const unsigned char*)dst);
