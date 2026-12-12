@@ -87,7 +87,8 @@ using NoCtx = const void*;
     #define SKRP_CPU_SCALAR
 #elif defined(SK_ARM_HAS_NEON)
     #define SKRP_CPU_NEON
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
+#elif defined(SK_CPU_PPC_VMX)
+    // VSX, or plain AltiVec on a pre-VSX baseline; see SkVMX.h.
     #define SKRP_CPU_VSX
 #elif SK_CPU_X64_LEVEL >= SK_CPU_X64_LEVEL_ML4
     #define SKRP_CPU_ML4
@@ -112,7 +113,8 @@ using NoCtx = const void*;
 #elif defined(SKRP_CPU_NEON)
     #include <arm_neon.h>
 #elif defined(SKRP_CPU_VSX)
-    #include <altivec.h>
+    #include <math.h>
+    #include "src/base/SkVMX.h"
 #elif defined(SKRP_CPU_LASX)
     #include <lasxintrin.h>
     #include <lsxintrin.h>
@@ -398,10 +400,18 @@ namespace SK_OPTS_NS {
     SI F    nmad(F f, F m, F a) { return vec_nmsub(f,m,a); }
     SI F  floor_(F v) { return vec_floor(v); }
     SI F   ceil_(F v) { return vec_ceil(v); }
+#if defined(__VSX__)
     SI F   sqrt_(F v) { return vec_sqrt(v); }
-    SI I32 iround(F v) { return vec_cts((__vector float)vec_rint(v), 0); }
-    SI U32 round(F v)  { return vec_ctu((__vector float)vec_rint(v), 0); }
-    SI U32 round(F v, F scale) { return (U32)vec_cts((__vector float)vec_rint(v*scale), 0); }
+    SI F   rint_(F v) { return vec_rint(v); }
+#else
+    // AltiVec has no square root; take it per lane so it stays exact. vec_round
+    // rounds to nearest even, like vec_rint in the default rounding mode.
+    SI F   sqrt_(F v) { return F{sqrtf(v[0]), sqrtf(v[1]), sqrtf(v[2]), sqrtf(v[3])}; }
+    SI F   rint_(F v) { return vec_round(v); }
+#endif
+    SI I32 iround(F v) { return vec_cts((__vector float)rint_(v), 0); }
+    SI U32 round(F v)  { return vec_ctu((__vector float)rint_(v), 0); }
+    SI U32 round(F v, F scale) { return (U32)vec_cts((__vector float)rint_(v*scale), 0); }
 
     template <typename T>
     SI V<T> gather(const T* p, U32 ix) {
@@ -426,7 +436,7 @@ namespace SK_OPTS_NS {
     }
 
     // Native VSX/AltiVec ports of the load2/store2/load3/load4/store4 helpers.
-    // Each uses vec_xl/vec_xst for unaligned 16-byte loads/stores, vec_mergeh/
+    // Each uses the SkVMX.h unaligned 16-byte loads/stores, vec_mergeh/
     // vec_mergel for SSE-style epi16/epi32/ps unpack ops, and vec_perm with a
     // byte-mask for the SSE shufflelo/shufflehi/shuffle/srli_si128 ops. The
     // PPC64 LE register-to-memory byte order matches x86 LE, so the byte-mask
@@ -434,7 +444,7 @@ namespace SK_OPTS_NS {
 
     SI void load2(const uint16_t* ptr, U16* r, U16* g) {
         // Load 8 uint16: r0 g0 r1 g1 r2 g2 r3 g3 (in LE memory order).
-        __vector unsigned char v = vec_xl(0, (const unsigned char*)ptr);
+        __vector unsigned char v = sk_vmx_loadu(ptr);
         // Extract every-other 16-bit value via vec_perm (high half of result is unused
         // but written; sk_unaligned_load below picks up the low 8 bytes).
         const __vector unsigned char r_mask = (__vector unsigned char){
@@ -456,14 +466,14 @@ namespace SK_OPTS_NS {
         __vector unsigned short rw = widen_cast<__vector unsigned short>(r);
         __vector unsigned short gw = widen_cast<__vector unsigned short>(g);
         __vector unsigned short rg = vec_mergeh(rw, gw);
-        vec_xst((__vector unsigned char)rg, 0, (unsigned char*)ptr);
+        sk_vmx_storeu((__vector unsigned char)rg, ptr);
     }
 
     SI void load3(const uint16_t* ptr, U16* r, U16* g, U16* b) {
         // 4 pixels x 3 channels x 2 bytes = 24 bytes. Two 16-byte loads with overlap
         // avoid reading past the 24-byte source.
-        __vector unsigned char v01 = vec_xl(0, (const unsigned char*)(ptr + 0));
-        __vector unsigned char v23_raw = vec_xl(0, (const unsigned char*)(ptr + 4));
+        __vector unsigned char v01 = sk_vmx_loadu(ptr + 0);
+        __vector unsigned char v23_raw = sk_vmx_loadu(ptr + 4);
         const __vector unsigned char zero = vec_splats((unsigned char)0);
         // v23 = v23_raw >> 4 bytes (drops the overlapping pixel-1 trailing R).
         const __vector unsigned char shift4 = (__vector unsigned char){
@@ -496,9 +506,9 @@ namespace SK_OPTS_NS {
 
     SI void load4(const uint16_t* ptr, U16* r, U16* g, U16* b, U16* a) {
         __vector unsigned short v01 = (__vector unsigned short)
-            vec_xl(0, (const unsigned char*)ptr);            // r0 g0 b0 a0 r1 g1 b1 a1
+            sk_vmx_loadu(ptr);            // r0 g0 b0 a0 r1 g1 b1 a1
         __vector unsigned short v23 = (__vector unsigned short)
-            vec_xl(0, (const unsigned char*)(ptr + 8));      // r2 g2 b2 a2 r3 g3 b3 a3
+            sk_vmx_loadu(ptr + 8);      // r2 g2 b2 a2 r3 g3 b3 a3
         __vector unsigned short _02 = vec_mergeh(v01, v23);  // r0 r2 g0 g2 b0 b2 a0 a2
         __vector unsigned short _13 = vec_mergel(v01, v23);  // r1 r3 g1 g3 b1 b3 a1 a3
         __vector unsigned short rg  = vec_mergeh(_02, _13);  // r0 r1 r2 r3 g0 g1 g2 g3
@@ -521,13 +531,13 @@ namespace SK_OPTS_NS {
                                                     (__vector unsigned int)ba);
         __vector unsigned int rgba_hi = vec_mergel((__vector unsigned int)rg,
                                                     (__vector unsigned int)ba);
-        vec_xst((__vector unsigned char)rgba_lo, 0, (unsigned char*)ptr);
-        vec_xst((__vector unsigned char)rgba_hi, 0, (unsigned char*)(ptr + 8));
+        sk_vmx_storeu((__vector unsigned char)rgba_lo, ptr);
+        sk_vmx_storeu((__vector unsigned char)rgba_hi, ptr + 8);
     }
 
     SI void load2(const float* ptr, F* r, F* g) {
-        __vector float _01 = vec_xl(0, ptr);          // r0 g0 r1 g1
-        __vector float _23 = vec_xl(0, ptr + 4);      // r2 g2 r3 g3
+        __vector float _01 = (__vector float)sk_vmx_loadu(ptr);          // r0 g0 r1 g1
+        __vector float _23 = (__vector float)sk_vmx_loadu(ptr + 4);      // r2 g2 r3 g3
         // r = lanes {_01[0], _01[2], _23[0], _23[2]}; g = {_01[1], _01[3], _23[1], _23[3]}.
         const __vector unsigned char r_mask = (__vector unsigned char){
             0,1,2,3, 8,9,10,11, 16,17,18,19, 24,25,26,27
@@ -542,16 +552,16 @@ namespace SK_OPTS_NS {
     SI void store2(float* ptr, F r, F g) {
         __vector float _01 = vec_mergeh((__vector float)r, (__vector float)g);   // r0 g0 r1 g1
         __vector float _23 = vec_mergel((__vector float)r, (__vector float)g);   // r2 g2 r3 g3
-        vec_xst((__vector unsigned char)_01, 0, (unsigned char*)ptr);
-        vec_xst((__vector unsigned char)_23, 0, (unsigned char*)(ptr + 4));
+        sk_vmx_storeu((__vector unsigned char)_01, ptr);
+        sk_vmx_storeu((__vector unsigned char)_23, ptr + 4);
     }
 
     SI void load4(const float* ptr, F* r, F* g, F* b, F* a) {
         // 4x4 float matrix transpose: rows -> columns.
-        __vector float row0 = vec_xl(0, ptr +  0);
-        __vector float row1 = vec_xl(0, ptr +  4);
-        __vector float row2 = vec_xl(0, ptr +  8);
-        __vector float row3 = vec_xl(0, ptr + 12);
+        __vector float row0 = (__vector float)sk_vmx_loadu(ptr +  0);
+        __vector float row1 = (__vector float)sk_vmx_loadu(ptr +  4);
+        __vector float row2 = (__vector float)sk_vmx_loadu(ptr +  8);
+        __vector float row3 = (__vector float)sk_vmx_loadu(ptr + 12);
         __vector float T0 = vec_mergeh(row0, row2);  // {row0[0], row2[0], row0[1], row2[1]}
         __vector float T1 = vec_mergeh(row1, row3);
         __vector float T2 = vec_mergel(row0, row2);
@@ -568,10 +578,10 @@ namespace SK_OPTS_NS {
         __vector float T1 = vec_mergeh((__vector float)g, (__vector float)a);
         __vector float T2 = vec_mergel((__vector float)r, (__vector float)b);
         __vector float T3 = vec_mergel((__vector float)g, (__vector float)a);
-        vec_xst((__vector unsigned char)vec_mergeh(T0, T1), 0, (unsigned char*)(ptr +  0));
-        vec_xst((__vector unsigned char)vec_mergel(T0, T1), 0, (unsigned char*)(ptr +  4));
-        vec_xst((__vector unsigned char)vec_mergeh(T2, T3), 0, (unsigned char*)(ptr +  8));
-        vec_xst((__vector unsigned char)vec_mergel(T2, T3), 0, (unsigned char*)(ptr + 12));
+        sk_vmx_storeu((__vector unsigned char)vec_mergeh(T0, T1), ptr +  0);
+        sk_vmx_storeu((__vector unsigned char)vec_mergel(T0, T1), ptr +  4);
+        sk_vmx_storeu((__vector unsigned char)vec_mergeh(T2, T3), ptr +  8);
+        sk_vmx_storeu((__vector unsigned char)vec_mergel(T2, T3), ptr + 12);
     }
 
 #elif defined(SKRP_CPU_ML4)

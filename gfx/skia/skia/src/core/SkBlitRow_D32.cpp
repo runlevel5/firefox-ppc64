@@ -517,8 +517,8 @@ static void blit_row_s32_opaque(SkPMColor* dst,
         }
     }
 
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
-    #include <altivec.h>
+#elif defined(SK_CPU_PPC_VMX)
+    #include "src/base/SkVMX.h"
 
     // dst + (((src - dst) * src_scale) >> 8), splayed into 16-bit lanes; the
     // vec_* transcription of SkPMLerp_SSE2.
@@ -543,10 +543,12 @@ static void blit_row_s32_opaque(SkPMColor* dst,
     static void blit_row_s32_blend(SkPMColor* dst, const SkPMColor* src, int count, U8CPU alpha) {
         SkASSERT(alpha <= 255);
         unsigned src_scale = SkAlpha255To256(alpha);
+        SK_VMX_ALIGN_DST(dst, count,
+                         (*dst = SkPMLerp(*src, *dst, src_scale), src++, dst++, count--));
         while (count >= 4) {
-            __vector unsigned char s = vec_xl(0, (const unsigned char*)src);
-            __vector unsigned char d = vec_xl(0, (const unsigned char*)dst);
-            vec_xst(SkPMLerp_VSX(s, d, src_scale), 0, (unsigned char*)dst);
+            __vector unsigned char s = sk_vmx_loadu(src);
+            __vector unsigned char d = sk_vmx_loadu(dst);
+            sk_vmx_store_dst(SkPMLerp_VSX(s, d, src_scale), dst);
             src += 4; dst += 4; count -= 4;
         }
         while (count --> 0) {
@@ -614,10 +616,14 @@ static void blit_row_s32_opaque(SkPMColor* dst,
 
     static void blit_row_s32a_blend(SkPMColor* dst, const SkPMColor* src, int count, U8CPU alpha) {
         SkASSERT(alpha <= 255);
+        SK_VMX_ALIGN_DST(dst, count,
+                         (*dst = BE_CONVERT(SkBlendARGB32(BE_CONVERT(*src), BE_CONVERT(*dst),
+                                                          alpha)),
+                          src++, dst++, count--));
         while (count >= 4) {
-            __vector unsigned char s = vec_xl(0, (const unsigned char*)src);
-            __vector unsigned char d = vec_xl(0, (const unsigned char*)dst);
-            vec_xst(SkBlendARGB32_VSX(s, d, alpha), 0, (unsigned char*)dst);
+            __vector unsigned char s = sk_vmx_loadu(src);
+            __vector unsigned char d = sk_vmx_loadu(dst);
+            sk_vmx_store_dst(SkBlendARGB32_VSX(s, d, alpha), dst);
             src += 4; dst += 4; count -= 4;
         }
         while (count --> 0) {
