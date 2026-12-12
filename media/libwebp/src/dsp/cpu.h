@@ -157,9 +157,12 @@
 //------------------------------------------------------------------------------
 // PPC64 / Power VSX (ISA 2.07 / POWER8 baseline). Works on both endians: the
 // VSX kernels keep the little-endian vector lane order on big-endian via the
-// WMERGEH/WMERGEL widening-merge wrappers.
+// WMERGEH/WMERGEL widening-merge wrappers. Big-endian targets with only
+// AltiVec (PowerPC 970) build the same kernels through the fallbacks in
+// common_vsx.h.
 
-#if defined(__powerpc64__) && defined(__VSX__)
+#if defined(__powerpc64__) && \
+    (defined(__VSX__) || (defined(__ALTIVEC__) && defined(__BIG_ENDIAN__)))
 #define WEBP_USE_VSX
 #endif
 

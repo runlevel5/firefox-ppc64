@@ -18,13 +18,14 @@
 #include <altivec.h>
 #include <string.h>
 
+#include "src/dsp/common_vsx.h"
+
 typedef __vector signed short i16x8;
 typedef __vector unsigned short u16x8;
 typedef __vector signed int i32x4;
 typedef __vector unsigned int u32x4;
 typedef __vector unsigned char u8x16;
 typedef __vector signed char i8x16;
-typedef __vector signed long long i64x2;
 
 // PPC64 runs in both endiannesses. GCC's vec_merge*/vec_perm/vec_mule are
 // element-array-consistent across endianness, but a *widening* merge that
@@ -59,24 +60,24 @@ static WEBP_INLINE void Transpose2_4x4(i16x8 in0, i16x8 in1, i16x8 in2,
   const i32x4 u1 = vec_mergeh((i32x4)t2, (i32x4)t3);
   const i32x4 u2 = vec_mergel((i32x4)t0, (i32x4)t1);
   const i32x4 u3 = vec_mergel((i32x4)t2, (i32x4)t3);
-  *out0 = (i16x8)vec_mergeh((i64x2)u0, (i64x2)u1);
-  *out1 = (i16x8)vec_mergel((i64x2)u0, (i64x2)u1);
-  *out2 = (i16x8)vec_mergeh((i64x2)u2, (i64x2)u3);
-  *out3 = (i16x8)vec_mergel((i64x2)u2, (i64x2)u3);
+  *out0 = (i16x8)VEC_MERGEH64(u0, u1);
+  *out1 = (i16x8)VEC_MERGEL64(u0, u1);
+  *out2 = (i16x8)VEC_MERGEH64(u2, u3);
+  *out3 = (i16x8)VEC_MERGEL64(u2, u3);
 }
 
 // Bounded 4-coefficient load into the low half of a 16-bit vector.
 static WEBP_INLINE i16x8 Load4Coeffs(const int16_t* WEBP_RESTRICT p) {
-  int16_t tmp[8] = {0};
-  memcpy(tmp, p, 4 * sizeof(int16_t));
-  return *(const i16x8*)tmp;
+  i16x8 v = vec_splats((short)0);
+  memcpy(&v, p, 4 * sizeof(int16_t));
+  return v;
 }
 
 // Bounded load of n pixels, zero-extended to 16-bit lanes.
 static WEBP_INLINE i16x8 LoadDst(const uint8_t* WEBP_RESTRICT p, int n) {
   unsigned char tmp[16] = {0};
   memcpy(tmp, p, n);
-  return (i16x8)WMERGEH(vec_xl(0, tmp), vec_splats((unsigned char)0));
+  return (i16x8)WMERGEH(VEC_LOADU(0, tmp), vec_splats((unsigned char)0));
 }
 
 static void Transform_VSX(const int16_t* WEBP_RESTRICT in,
@@ -89,10 +90,10 @@ static void Transform_VSX(const int16_t* WEBP_RESTRICT in,
   i16x8 T0, T1, T2, T3;
 
   if (do_two) {
-    in0 = (i16x8)vec_mergeh((i64x2)in0, (i64x2)Load4Coeffs(in + 16));
-    in1 = (i16x8)vec_mergeh((i64x2)in1, (i64x2)Load4Coeffs(in + 20));
-    in2 = (i16x8)vec_mergeh((i64x2)in2, (i64x2)Load4Coeffs(in + 24));
-    in3 = (i16x8)vec_mergeh((i64x2)in3, (i64x2)Load4Coeffs(in + 28));
+    in0 = (i16x8)VEC_MERGEH64(in0, Load4Coeffs(in + 16));
+    in1 = (i16x8)VEC_MERGEH64(in1, Load4Coeffs(in + 20));
+    in2 = (i16x8)VEC_MERGEH64(in2, Load4Coeffs(in + 24));
+    in3 = (i16x8)VEC_MERGEH64(in3, Load4Coeffs(in + 28));
   }
 
   {  // Vertical pass + transpose.
@@ -186,13 +187,13 @@ static WEBP_INLINE void DoFilter2_VSX(u8x16* WEBP_RESTRICT p1,
 }
 
 static void SimpleVFilter16_VSX(uint8_t* p, int stride, int thresh) {
-  u8x16 p1 = vec_xl(0, p - 2 * stride);
-  u8x16 p0 = vec_xl(0, p - stride);
-  u8x16 q0 = vec_xl(0, p);
-  u8x16 q1 = vec_xl(0, p + stride);
+  u8x16 p1 = VEC_LOADU(0, p - 2 * stride);
+  u8x16 p0 = VEC_LOADU(0, p - stride);
+  u8x16 q0 = VEC_LOADU(0, p);
+  u8x16 q1 = VEC_LOADU(0, p + stride);
   DoFilter2_VSX(&p1, &p0, &q0, &q1, thresh);
-  vec_xst(p0, 0, p - stride);
-  vec_xst(q0, 0, p);
+  VEC_STOREU(p0, 0, p - stride);
+  VEC_STOREU(q0, 0, p);
 }
 
 static void SimpleVFilter16i_VSX(uint8_t* p, int stride, int thresh) {
@@ -217,8 +218,8 @@ static WEBP_INLINE void Load8x4(const uint8_t* WEBP_RESTRICT b, int s,
   memcpy(&a1[2], b + 3 * s, 4);
   memcpy(&a1[3], b + 7 * s, 4);
   {
-    const u8x16 A0 = vec_xl(0, (unsigned char*)a0);
-    const u8x16 A1 = vec_xl(0, (unsigned char*)a1);
+    const u8x16 A0 = VEC_LOADU(0, (unsigned char*)a0);
+    const u8x16 A1 = VEC_LOADU(0, (unsigned char*)a1);
     const u8x16 B0 = vec_mergeh(A0, A1), B1 = vec_mergel(A0, A1);
     const u16x8 C0 = vec_mergeh((u16x8)B0, (u16x8)B1);
     const u16x8 C1 = vec_mergel((u16x8)B0, (u16x8)B1);
@@ -234,10 +235,10 @@ static WEBP_INLINE void Load16x4(const uint8_t* WEBP_RESTRICT r0,
   Load8x4(r8, s, p0, q1);
   {
     const u8x16 t1 = *p1, t2 = *q0;
-    *p1 = (u8x16)vec_mergeh((i64x2)t1, (i64x2)*p0);
-    *p0 = (u8x16)vec_mergel((i64x2)t1, (i64x2)*p0);
-    *q0 = (u8x16)vec_mergeh((i64x2)t2, (i64x2)*q1);
-    *q1 = (u8x16)vec_mergel((i64x2)t2, (i64x2)*q1);
+    *p1 = VEC_MERGEH64(t1, *p0);
+    *p0 = VEC_MERGEL64(t1, *p0);
+    *q0 = VEC_MERGEH64(t2, *q1);
+    *q1 = VEC_MERGEL64(t2, *q1);
   }
 }
 
@@ -414,18 +415,18 @@ static WEBP_INLINE void DoFilter6(u8x16* p2u, u8x16* p1u, u8x16* p0u,
 
 static void VFilter16_VSX(uint8_t* p, int s, int thresh, int ithresh,
                           int hev_thresh) {
-  u8x16 p3 = vec_xl(0, p - 4 * s), p2 = vec_xl(0, p - 3 * s);
-  u8x16 p1 = vec_xl(0, p - 2 * s), p0 = vec_xl(0, p - s);
-  u8x16 q0 = vec_xl(0, p), q1 = vec_xl(0, p + s);
-  u8x16 q2 = vec_xl(0, p + 2 * s), q3 = vec_xl(0, p + 3 * s);
+  u8x16 p3 = VEC_LOADU(0, p - 4 * s), p2 = VEC_LOADU(0, p - 3 * s);
+  u8x16 p1 = VEC_LOADU(0, p - 2 * s), p0 = VEC_LOADU(0, p - s);
+  u8x16 q0 = VEC_LOADU(0, p), q1 = VEC_LOADU(0, p + s);
+  u8x16 q2 = VEC_LOADU(0, p + 2 * s), q3 = VEC_LOADU(0, p + 3 * s);
   const u8x16 m = ComplexMask(p3, p2, p1, p0, q0, q1, q2, q3, thresh, ithresh);
   DoFilter6(&p2, &p1, &p0, &q0, &q1, &q2, m, hev_thresh);
-  vec_xst(p2, 0, p - 3 * s);
-  vec_xst(p1, 0, p - 2 * s);
-  vec_xst(p0, 0, p - s);
-  vec_xst(q0, 0, p);
-  vec_xst(q1, 0, p + s);
-  vec_xst(q2, 0, p + 2 * s);
+  VEC_STOREU(p2, 0, p - 3 * s);
+  VEC_STOREU(p1, 0, p - 2 * s);
+  VEC_STOREU(p0, 0, p - s);
+  VEC_STOREU(q0, 0, p);
+  VEC_STOREU(q1, 0, p + s);
+  VEC_STOREU(q2, 0, p + 2 * s);
 }
 
 static void VFilter16i_VSX(uint8_t* p, int s, int thresh, int ithresh,
@@ -434,17 +435,17 @@ static void VFilter16i_VSX(uint8_t* p, int s, int thresh, int ithresh,
   for (k = 3; k > 0; --k) {
     p += 4 * s;
     {
-      u8x16 p3 = vec_xl(0, p - 4 * s), p2 = vec_xl(0, p - 3 * s);
-      u8x16 p1 = vec_xl(0, p - 2 * s), p0 = vec_xl(0, p - s);
-      u8x16 q0 = vec_xl(0, p), q1 = vec_xl(0, p + s);
-      u8x16 q2 = vec_xl(0, p + 2 * s), q3 = vec_xl(0, p + 3 * s);
+      u8x16 p3 = VEC_LOADU(0, p - 4 * s), p2 = VEC_LOADU(0, p - 3 * s);
+      u8x16 p1 = VEC_LOADU(0, p - 2 * s), p0 = VEC_LOADU(0, p - s);
+      u8x16 q0 = VEC_LOADU(0, p), q1 = VEC_LOADU(0, p + s);
+      u8x16 q2 = VEC_LOADU(0, p + 2 * s), q3 = VEC_LOADU(0, p + 3 * s);
       const u8x16 m =
           ComplexMask(p3, p2, p1, p0, q0, q1, q2, q3, thresh, ithresh);
       DoFilter4(&p1, &p0, &q0, &q1, m, hev_thresh);
-      vec_xst(p1, 0, p - 2 * s);
-      vec_xst(p0, 0, p - s);
-      vec_xst(q0, 0, p);
-      vec_xst(q1, 0, p + s);
+      VEC_STOREU(p1, 0, p - 2 * s);
+      VEC_STOREU(p0, 0, p - s);
+      VEC_STOREU(q0, 0, p);
+      VEC_STOREU(q1, 0, p + s);
     }
   }
 }
@@ -494,7 +495,7 @@ static WEBP_INLINE u8x16 LoadUV(const uint8_t* WEBP_RESTRICT u,
   unsigned char b[16];
   memcpy(b, u, 8);
   memcpy(b + 8, v, 8);
-  return vec_xl(0, b);
+  return VEC_LOADU(0, b);
 }
 
 static WEBP_INLINE void StoreUV(u8x16 x, uint8_t* WEBP_RESTRICT u,
@@ -578,7 +579,7 @@ static void HFilter8i_VSX(uint8_t* WEBP_RESTRICT u, uint8_t* WEBP_RESTRICT v,
 static WEBP_INLINE void Put16(uint8_t v, uint8_t* dst) {
   const u8x16 x = vec_splats(v);
   int j;
-  for (j = 0; j < 16; ++j) vec_xst(x, 0, dst + j * BPS);
+  for (j = 0; j < 16; ++j) VEC_STOREU(x, 0, dst + j * BPS);
 }
 static WEBP_INLINE void Put8x8uv(uint8_t v, uint8_t* dst) {
   const u8x16 x = vec_splats(v);
@@ -589,14 +590,14 @@ static WEBP_INLINE void Put8x8uv(uint8_t v, uint8_t* dst) {
 }
 
 static void VE16_VSX(uint8_t* dst) {
-  const u8x16 top = vec_xl(0, dst - BPS);
+  const u8x16 top = VEC_LOADU(0, dst - BPS);
   int j;
-  for (j = 0; j < 16; ++j) vec_xst(top, 0, dst + j * BPS);
+  for (j = 0; j < 16; ++j) VEC_STOREU(top, 0, dst + j * BPS);
 }
 static void HE16_VSX(uint8_t* dst) {
   int j;
   for (j = 0; j < 16; ++j)
-    vec_xst(vec_splats(dst[-1 + j * BPS]), 0, dst + j * BPS);
+    VEC_STOREU(vec_splats(dst[-1 + j * BPS]), 0, dst + j * BPS);
 }
 static void DC16_VSX(uint8_t* dst) {
   int s = 16, j;
@@ -616,13 +617,13 @@ static void DC16NoLeft_VSX(uint8_t* dst) {
 static void DC16NoTopLeft_VSX(uint8_t* dst) { Put16(0x80, dst); }
 static void TM16_VSX(uint8_t* dst) {
   const u8x16 zero = vec_splats((unsigned char)0);
-  const u8x16 t = vec_xl(0, dst - BPS);
+  const u8x16 t = VEC_LOADU(0, dst - BPS);
   const i16x8 tl = (i16x8)WMERGEH(t, zero), th = (i16x8)WMERGEL(t, zero);
   const int c = dst[-BPS - 1];
   int y;
   for (y = 0; y < 16; ++y) {
     const i16x8 b = vec_splats((short)(dst[-1 + y * BPS] - c));
-    vec_xst((u8x16)vec_packsu(vec_add(b, tl), vec_add(b, th)), 0,
+    VEC_STOREU((u8x16)vec_packsu(vec_add(b, tl), vec_add(b, th)), 0,
             dst + y * BPS);
   }
 }
@@ -651,7 +652,7 @@ static void DC8uvNoLeft_VSX(uint8_t* dst) {
 static void DC8uvNoTopLeft_VSX(uint8_t* dst) { Put8x8uv(0x80, dst); }
 static void TM8uv_VSX(uint8_t* dst) {
   const u8x16 zero = vec_splats((unsigned char)0);
-  const u8x16 t = vec_xl(0, dst - BPS);
+  const u8x16 t = VEC_LOADU(0, dst - BPS);
   const i16x8 tl = (i16x8)WMERGEH(t, zero);
   const int c = dst[-BPS - 1];
   int y;
@@ -690,7 +691,7 @@ static void TM8uv_VSX(uint8_t* dst) {
 static WEBP_INLINE u8x16 Load64(const uint8_t* WEBP_RESTRICT p) {
   unsigned char b[16] = {0};
   memcpy(b, p, 8);
-  return vec_xl(0, b);
+  return VEC_LOADU(0, b);
 }
 // The four windowed edge bytes are packed little-endian (byte 0 in the low
 // bits) so the predictors read/write them the same way on both endiannesses.
@@ -706,7 +707,7 @@ static WEBP_INLINE u8x16 SetWord(uint32_t v) {
   b[1] = (unsigned char)(v >> 8);
   b[2] = (unsigned char)(v >> 16);
   b[3] = (unsigned char)(v >> 24);
-  return vec_xl(0, b);
+  return VEC_LOADU(0, b);
 }
 static WEBP_INLINE void StoreWord(uint32_t v, uint8_t* dst) {
   dst[0] = (unsigned char)(v);

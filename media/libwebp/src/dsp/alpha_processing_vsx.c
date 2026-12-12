@@ -18,6 +18,7 @@
 #include <altivec.h>
 #include <string.h>
 
+#include "src/dsp/common_vsx.h"
 #include "src/dsp/cpu.h"
 #include "src/webp/types.h"
 
@@ -60,7 +61,7 @@ static int DispatchAlpha_VSX(const uint8_t* WEBP_RESTRICT alpha,
   for (j = 0; j < height; ++j) {
     uint8_t* ptr = dst;
     for (i = 0; i < limit; i += 16) {
-      const u8x16 a0 = vec_xl(0, (unsigned char*)&alpha[i]);
+      const u8x16 a0 = VEC_LOADU(0, (unsigned char*)&alpha[i]);
       // Spread the 16 alpha bytes to the low byte of 16 32-bit lanes.
       const u16x8 a1_lo = (u16x8)vec_mergeh(a0, zero);
       const u16x8 a1_hi = (u16x8)vec_mergel(a0, zero);
@@ -70,8 +71,8 @@ static int DispatchAlpha_VSX(const uint8_t* WEBP_RESTRICT alpha,
       const u32x4 s3 = (u32x4)vec_mergel(a1_hi, z16);
       const u32x4* spread[4] = {&s0, &s1, &s2, &s3};
       for (k = 0; k < 4; ++k) {
-        const u32x4 d = vec_xl(0, (uint32_t*)(ptr + 16 * k));
-        vec_xst(vec_sel(d, *spread[k], a_mask), 0, (uint32_t*)(ptr + 16 * k));
+        const u32x4 d = VEC_LOADU(0, (uint32_t*)(ptr + 16 * k));
+        VEC_STOREU(vec_sel(d, *spread[k], a_mask), 0, (uint32_t*)(ptr + 16 * k));
       }
       all_and = vec_and(all_and, a0);
       ptr += 64;
@@ -104,7 +105,7 @@ static void DispatchAlphaToGreen_VSX(const uint8_t* WEBP_RESTRICT alpha,
   const int limit = width & ~15;
   for (j = 0; j < height; ++j) {
     for (i = 0; i < limit; i += 16) {
-      const u8x16 a0 = vec_xl(0, (unsigned char*)&alpha[i]);
+      const u8x16 a0 = VEC_LOADU(0, (unsigned char*)&alpha[i]);
       // Build the 32-bit value (alpha << 8) per lane, then store: zero-extend
       // to the low lane (endian-neutral value) and shift into the green slot.
       const u16x8 a1_lo = (u16x8)WMERGEH(a0, zero);
@@ -113,10 +114,10 @@ static void DispatchAlphaToGreen_VSX(const uint8_t* WEBP_RESTRICT alpha,
       const u32x4 g1 = vec_sl((u32x4)WMERGEL(a1_lo, z16), sh8);
       const u32x4 g2 = vec_sl((u32x4)WMERGEH(a1_hi, z16), sh8);
       const u32x4 g3 = vec_sl((u32x4)WMERGEL(a1_hi, z16), sh8);
-      vec_xst(g0, 0, &dst[i + 0]);
-      vec_xst(g1, 0, &dst[i + 4]);
-      vec_xst(g2, 0, &dst[i + 8]);
-      vec_xst(g3, 0, &dst[i + 12]);
+      VEC_STOREU(g0, 0, &dst[i + 0]);
+      VEC_STOREU(g1, 0, &dst[i + 4]);
+      VEC_STOREU(g2, 0, &dst[i + 8]);
+      VEC_STOREU(g3, 0, &dst[i + 12]);
     }
     for (; i < width; ++i) dst[i] = alpha[i] << 8;
     alpha += alpha_stride;
@@ -146,9 +147,9 @@ static int ExtractAlpha_VSX(const uint8_t* WEBP_RESTRICT argb, int argb_stride,
     const uint32_t* src = (const uint32_t*)argb;
     for (i = 0; i < limit; i += 8) {
       const u32x4 a0 =
-          vec_and(vec_sr(vec_xl(0, (uint32_t*)(src + 0)), a_shift), a_mask);
+          vec_and(vec_sr(VEC_LOADU(0, (uint32_t*)(src + 0)), a_shift), a_mask);
       const u32x4 a1 =
-          vec_and(vec_sr(vec_xl(0, (uint32_t*)(src + 4)), a_shift), a_mask);
+          vec_and(vec_sr(VEC_LOADU(0, (uint32_t*)(src + 4)), a_shift), a_mask);
       const i16x8 c0 = vec_packs((i32x4)a0, (i32x4)a1);
       const u8x16 d0 = vec_packsu(c0, c0);  // 8 alpha bytes in the low half
       memcpy(&alpha[i], &d0, 8);
@@ -178,17 +179,17 @@ static void ExtractGreen_VSX(const uint32_t* WEBP_RESTRICT argb,
   const u32x4 sh8 = vec_splats((uint32_t)8);
   for (i = 0; i + 16 <= size; i += 16) {
     const u32x4 a0 =
-        vec_and(vec_sr(vec_xl(0, (uint32_t*)(argb + i + 0)), sh8), mask);
+        vec_and(vec_sr(VEC_LOADU(0, (uint32_t*)(argb + i + 0)), sh8), mask);
     const u32x4 a1 =
-        vec_and(vec_sr(vec_xl(0, (uint32_t*)(argb + i + 4)), sh8), mask);
+        vec_and(vec_sr(VEC_LOADU(0, (uint32_t*)(argb + i + 4)), sh8), mask);
     const u32x4 a2 =
-        vec_and(vec_sr(vec_xl(0, (uint32_t*)(argb + i + 8)), sh8), mask);
+        vec_and(vec_sr(VEC_LOADU(0, (uint32_t*)(argb + i + 8)), sh8), mask);
     const u32x4 a3 =
-        vec_and(vec_sr(vec_xl(0, (uint32_t*)(argb + i + 12)), sh8), mask);
+        vec_and(vec_sr(VEC_LOADU(0, (uint32_t*)(argb + i + 12)), sh8), mask);
     const i16x8 d0 = vec_packs((i32x4)a0, (i32x4)a1);
     const i16x8 d1 = vec_packs((i32x4)a2, (i32x4)a3);
     const u8x16 e = vec_packsu(d0, d1);
-    vec_xst(e, 0, &alpha[i]);
+    VEC_STOREU(e, 0, &alpha[i]);
   }
   for (; i < size; ++i) alpha[i] = argb[i] >> 8;
 }
@@ -232,7 +233,7 @@ static void ApplyAlphaMultiply_VSX(uint8_t* rgba, int alpha_first, int w, int h,
     uint8_t* const rgbx = rgba;
     int i;
     for (i = 0; i + kSpan <= w; i += kSpan) {
-      const u8x16 argb0 = vec_xl(0, (unsigned char*)(rgbx + 4 * i));
+      const u8x16 argb0 = VEC_LOADU(0, (unsigned char*)(rgbx + 4 * i));
       const u16x8 lo = (u16x8)vec_mergeh(argb0, zero);
       const u16x8 hi = (u16x8)vec_mergel(argb0, zero);
       const u16x8 a_lo = (u16x8)vec_perm((u8x16)lo, allff, ctrl);
@@ -242,7 +243,7 @@ static void ApplyAlphaMultiply_VSX(uint8_t* rgba, int alpha_first, int w, int h,
       const u16x8 A2lo = vec_sr(MulHi16(A0lo, kMult), sh7);
       const u16x8 A2hi = vec_sr(MulHi16(A0hi, kMult), sh7);
       const u8x16 out = vec_packsu((i16x8)A2lo, (i16x8)A2hi);
-      vec_xst(out, 0, (unsigned char*)(rgbx + 4 * i));
+      VEC_STOREU(out, 0, (unsigned char*)(rgbx + 4 * i));
     }
     // Finish with left-overs.
     for (; i < w; ++i) {

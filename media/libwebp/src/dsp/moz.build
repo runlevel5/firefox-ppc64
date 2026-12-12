@@ -117,11 +117,14 @@ elif CONFIG['TARGET_CPU'].startswith('mips'):
         'yuv_mips32.c',
         'yuv_mips_dsp_r2.c',
     ]
-# Only build the VSX kernels when the target baseline actually has VSX.
-# These files carry their own -mcpu=power8 -mvsx, which overrides the build's
-# -mcpu, and libwebp registers them without a runtime capability check, so on
-# a pre-VSX CPU (POWER4/5/6, PowerPC 970) they would be executed and fault.
-elif CONFIG['TARGET_CPU'] == 'ppc64' and CONFIG['PPC_TARGET_HAS_VSX']:
+# libwebp registers these kernels without a runtime capability check, so they
+# are built for the target baseline only: with VSX when it has VSX, and with
+# their AltiVec fallbacks on a big-endian baseline that only has AltiVec
+# (PowerPC 970).
+elif CONFIG['TARGET_CPU'] == 'ppc64' and (
+    CONFIG['PPC_TARGET_HAS_VSX']
+    or (CONFIG['PPC_TARGET_HAS_ALTIVEC'] and CONFIG['TARGET_ENDIANNESS'] == 'big')
+):
     SOURCES += [
         'alpha_processing_vsx.c',
         'dec_vsx.c',
@@ -132,9 +135,10 @@ elif CONFIG['TARGET_CPU'] == 'ppc64' and CONFIG['PPC_TARGET_HAS_VSX']:
         'yuv_vsx.c',
     ]
     DEFINES['WEBP_HAVE_VSX'] = 1;
-    for f in SOURCES:
-      if f.endswith('vsx.c'):
-        SOURCES[f].flags += ['-mcpu=power8', '-mvsx']
+    if CONFIG['PPC_TARGET_HAS_VSX']:
+        for f in SOURCES:
+          if f.endswith('vsx.c'):
+            SOURCES[f].flags += ['-mcpu=power8', '-mvsx']
 
 if CONFIG['CC_TYPE'] in ('clang', 'clang-cl'):
     CFLAGS += ['-Wno-unreachable-code']

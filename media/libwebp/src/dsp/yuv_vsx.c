@@ -18,6 +18,8 @@
 #include <altivec.h>
 #include <string.h>
 
+#include "src/dsp/common_vsx.h"
+
 #include "src/dsp/yuv.h"
 
 typedef __vector unsigned char u8x16;
@@ -81,7 +83,7 @@ static WEBP_INLINE u16x8 LoadHi16(const uint8_t* WEBP_RESTRICT src) {
   const u8x16 zero = vec_splats((unsigned char)0);
   unsigned char tmp[16] = {0};
   memcpy(tmp, src, 8);
-  return (u16x8)WMERGEH(zero, vec_xl(0, tmp));
+  return (u16x8)WMERGEH(zero, VEC_LOADU(0, tmp));
 }
 
 // Load 4 U/V bytes, shift into the high byte, and replicate each sample.
@@ -90,7 +92,7 @@ static WEBP_INLINE u16x8 LoadUVHi8(const uint8_t* WEBP_RESTRICT src) {
   unsigned char tmp[16] = {0};
   memcpy(tmp, src, 4);
   {
-    const u16x8 t = (u16x8)WMERGEH(zero, vec_xl(0, tmp));
+    const u16x8 t = (u16x8)WMERGEH(zero, VEC_LOADU(0, tmp));
     return vec_mergeh(t, t);
   }
 }
@@ -110,8 +112,8 @@ static WEBP_INLINE void PackAndStore4(i16x8 c0, i16x8 c1, i16x8 c2, i16x8 c3,
   const u8x16 c13 = vec_packsu(c1, c3);
   const u8x16 lo8 = vec_mergeh(c02, c13);
   const u8x16 hi8 = vec_mergel(c02, c13);
-  vec_xst((u8x16)vec_mergeh((u16x8)lo8, (u16x8)hi8), 0, dst);
-  vec_xst((u8x16)vec_mergel((u16x8)lo8, (u16x8)hi8), 0, dst + 16);
+  VEC_STOREU((u8x16)vec_mergeh((u16x8)lo8, (u16x8)hi8), 0, dst);
+  VEC_STOREU((u8x16)vec_mergel((u16x8)lo8, (u16x8)hi8), 0, dst + 16);
 }
 
 static const i16x8 kAlpha = {255, 255, 255, 255, 255, 255, 255, 255};
@@ -127,7 +129,7 @@ static WEBP_INLINE void PackAndStore3(i16x8 c0, i16x8 c1, i16x8 c2,
   const u8x16 c22 = vec_packsu(c2, c2);  // [c2_0..7 | ...]
   const u8x16 lo = vec_perm(c01, c22, kPack3Lo);
   const u8x16 hi = vec_perm(c01, c22, kPack3Hi);
-  vec_xst(lo, 0, dst);
+  VEC_STOREU(lo, 0, dst);
   memcpy(dst + 16, &hi, 8);
 }
 
@@ -260,7 +262,7 @@ static WEBP_INLINE void PackAndStore4444(i16x8 R, i16x8 G, u16x8 B, i16x8 A,
   const u8x16 ga1 = vec_mergel(rg0, ba0);
   const u8x16 rb2 = vec_and(rb1, mask);
   const u8x16 ga2 = (u8x16)vec_sr((u16x8)vec_and(ga1, mask), four);
-  vec_xst(vec_or(rb2, ga2), 0, dst);
+  VEC_STOREU(vec_or(rb2, ga2), 0, dst);
 }
 
 // Pack R/G/B into 16-bit rgb565 (8 pixels -> 16 bytes).
@@ -281,9 +283,9 @@ static WEBP_INLINE void PackAndStore565(i16x8 R, i16x8 G, u16x8 B,
   const u8x16 rg = vec_or(r1, g1);
   const u8x16 gb = vec_or(g2, b1);
 #if (WEBP_SWAP_16BIT_CSP == 0)
-  vec_xst(vec_mergeh(rg, gb), 0, dst);
+  VEC_STOREU(vec_mergeh(rg, gb), 0, dst);
 #else
-  vec_xst(vec_mergeh(gb, rg), 0, dst);
+  VEC_STOREU(vec_mergeh(gb, rg), 0, dst);
 #endif
 }
 
