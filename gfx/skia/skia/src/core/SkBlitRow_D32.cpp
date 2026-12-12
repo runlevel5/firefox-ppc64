@@ -517,7 +517,7 @@ static void blit_row_s32_opaque(SkPMColor* dst,
         }
     }
 
-#elif defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#elif defined(SK_CPU_PPC) && defined(__VSX__)
     #include <altivec.h>
 
     // dst + (((src - dst) * src_scale) >> 8), splayed into 16-bit lanes; the
@@ -567,16 +567,28 @@ static void blit_row_s32_opaque(SkPMColor* dst,
         const __vector unsigned short eight = vec_splats((unsigned short)8);
 
         // dst_scale = SkAlphaMulInv256(SkGetPackedA32(src), alpha), per 32-bit lane.
+        // The rows are in memory order, so alpha is the last byte of a pixel:
+        // the top 8 bits of a lane on little-endian, the low 8 on big-endian.
+    #if defined(SK_CPU_BENDIAN)
+        __vector unsigned int srcA = vec_and((__vector unsigned int)src, vec_splats(0xFFu));
+    #else
         __vector unsigned int srcA = vec_sr((__vector unsigned int)src, vec_splats(24u));
+    #endif
         __vector unsigned int ds = (__vector unsigned int)vec_mul((__vector unsigned short)srcA, src_scale);
         ds = vec_sub(vec_splats((unsigned int)0xFFFF), ds);
         ds = vec_add(ds, vec_sr(ds, vec_splats(8u)));
         ds = vec_sr(ds, vec_splats(8u));
         // Duplicate the low 16-bit word of each 32-bit lane into both halves
         // (the SSE shufflelo/shufflehi _MM_SHUFFLE(2,2,0,0)).
+    #if defined(SK_CPU_BENDIAN)
+        const __vector unsigned char dup = (__vector unsigned char){
+            2,3,2,3, 6,7,6,7, 10,11,10,11, 14,15,14,15
+        };
+    #else
         const __vector unsigned char dup = (__vector unsigned char){
             0,1,0,1, 4,5,4,5, 8,9,8,9, 12,13,12,13
         };
+    #endif
         __vector unsigned short dst_scale =
             (__vector unsigned short)vec_perm((__vector unsigned char)ds,
                                               (__vector unsigned char)ds, dup);
@@ -609,7 +621,7 @@ static void blit_row_s32_opaque(SkPMColor* dst,
             src += 4; dst += 4; count -= 4;
         }
         while (count --> 0) {
-            *dst = SkBlendARGB32(*src, *dst, alpha);
+            *dst = BE_CONVERT(SkBlendARGB32(BE_CONVERT(*src), BE_CONVERT(*dst), alpha));
             src++;
             dst++;
         }
