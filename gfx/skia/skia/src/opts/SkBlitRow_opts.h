@@ -68,8 +68,8 @@
     }
 #endif
 
-#if defined(SK_CPU_PPC) && defined(__VSX__)
-    #include <altivec.h>
+#if defined(SK_CPU_PPC_VMX)
+    #include "src/base/SkVMX.h"
 
     // Native VSX/AltiVec port of SkPMSrcOver_SSE2.
     // Same algorithm: src + dst*(256-srcAlpha)/256.
@@ -220,11 +220,14 @@ inline void blit_row_s32a_opaque(SkPMColor* dst, const SkPMColor* src, int len, 
     }
 #endif
 
-#if defined(SK_CPU_PPC) && defined(__VSX__)
+#if defined(SK_CPU_PPC_VMX)
+    SK_VMX_ALIGN_DST(dst, len,
+                     (*dst = BE_CONVERT(SkPMSrcOver(BE_CONVERT(*src), BE_CONVERT(*dst))),
+                      src++, dst++, len--));
     while (len >= 4) {
-        __vector unsigned char vsrc = vec_xl(0, (const unsigned char*)src);
-        __vector unsigned char vdst = vec_xl(0, (const unsigned char*)dst);
-        vec_xst(SkPMSrcOver_VSX(vsrc, vdst), 0, (unsigned char*)dst);
+        __vector unsigned char vsrc = sk_vmx_loadu(src);
+        __vector unsigned char vdst = sk_vmx_loadu(dst);
+        sk_vmx_store_dst(SkPMSrcOver_VSX(vsrc, vdst), dst);
         src += 4;
         dst += 4;
         len -= 4;
