@@ -18,6 +18,7 @@
 #include <altivec.h>
 #include <string.h>
 
+#include "src/dsp/common_vsx.h"
 #include "src/dsp/cpu.h"
 #include "src/dsp/lossless.h"
 #include "src/dsp/lossless_common.h"
@@ -57,9 +58,9 @@ static void AddGreenToBlueAndRed_VSX(const uint32_t* src, int num_pixels,
 #endif
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    const u8x16 in = (u8x16)vec_xl(0, (uint32_t*)&src[i]);
+    const u8x16 in = (u8x16)VEC_LOADU(0, (uint32_t*)&src[i]);
     const u8x16 g = vec_perm(in, zero, kSpreadGreen);  // 0 g 0 g per pixel
-    vec_xst((u32x4)vec_add(in, g), 0, &dst[i]);
+    VEC_STOREU((u32x4)vec_add(in, g), 0, &dst[i]);
   }
   if (i != num_pixels) {
     VP8LAddGreenToBlueAndRed_C(src + i, num_pixels - i, dst + i);
@@ -94,7 +95,7 @@ static void TransformColorInverse_VSX(const VP8LMultipliers* const m,
                           16, 9, 16, 9, 16, 13, 16, 13};
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    const u8x16 in = (u8x16)vec_xl(0, (uint32_t*)&src[i]);
+    const u8x16 in = (u8x16)VEC_LOADU(0, (uint32_t*)&src[i]);
     const u8x16 A = (u8x16)vec_and((u32x4)in, mask_ag);   // a 0 g 0
     const i16x8 C = (i16x8)vec_perm(A, zero, kGreenHi);   // g0g0 (g << 8)
     const u8x16 D = (u8x16)MulHiS16(C, mults_rb);         // x dr x db1
@@ -104,7 +105,7 @@ static void TransformColorInverse_VSX(const VP8LMultipliers* const m,
     const u8x16 H = (u8x16)vec_sr((u32x4)G, sh8_32);      // 0 x db2 0
     const u16x8 I = (u16x8)vec_add(H, (u8x16)F);          // r' x b'' 0
     const u8x16 J = (u8x16)vec_sr(I, sh8_16);             // 0 r' 0 b''
-    vec_xst(vec_or((u32x4)J, (u32x4)A), 0, &dst[i]);
+    VEC_STOREU(vec_or((u32x4)J, (u32x4)A), 0, &dst[i]);
   }
   if (i != num_pixels) {
     VP8LTransformColorInverse_C(m, src + i, num_pixels - i, dst + i);
@@ -126,8 +127,8 @@ static void ConvertBGRAToRGBA_VSX(const uint32_t* WEBP_RESTRICT src,
 #endif
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    const u8x16 in = (u8x16)vec_xl(0, (uint32_t*)&src[i]);
-    vec_xst(vec_perm(in, in, kSwapBR), 0, &dst[4 * i]);
+    const u8x16 in = (u8x16)VEC_LOADU(0, (uint32_t*)&src[i]);
+    VEC_STOREU(vec_perm(in, in, kSwapBR), 0, &dst[4 * i]);
   }
   if (i != num_pixels) {
     VP8LConvertBGRAToRGBA_C(src + i, num_pixels - i, dst + 4 * i);
@@ -145,7 +146,7 @@ static void ConvertBGRAToRGB_VSX(const uint32_t* WEBP_RESTRICT src,
 #endif
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    const u8x16 in = (u8x16)vec_xl(0, (uint32_t*)&src[i]);
+    const u8x16 in = (u8x16)VEC_LOADU(0, (uint32_t*)&src[i]);
     const u8x16 out = vec_perm(in, in, kToRGB);
     memcpy(&dst[3 * i], &out, 12);
   }
@@ -165,7 +166,7 @@ static void ConvertBGRAToBGR_VSX(const uint32_t* WEBP_RESTRICT src,
 #endif
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    const u8x16 in = (u8x16)vec_xl(0, (uint32_t*)&src[i]);
+    const u8x16 in = (u8x16)VEC_LOADU(0, (uint32_t*)&src[i]);
     const u8x16 out = vec_perm(in, in, kToBGR);
     memcpy(&dst[3 * i], &out, 12);
   }
@@ -265,8 +266,8 @@ static void PredictorAdd0_VSX(const uint32_t* in, const uint32_t* upper,
   const u8x16 black = (u8x16)vec_splats((uint32_t)ARGB_BLACK);
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    const u8x16 src = (u8x16)vec_xl(0, (uint32_t*)&in[i]);
-    vec_xst((u32x4)vec_add(src, black), 0, &out[i]);
+    const u8x16 src = (u8x16)VEC_LOADU(0, (uint32_t*)&in[i]);
+    VEC_STOREU((u32x4)vec_add(src, black), 0, &out[i]);
   }
   if (i != num_pixels) {
     VP8LPredictorsAdd_C[0](in + i, NULL, num_pixels - i, out + i);
@@ -279,11 +280,11 @@ static void PredictorAdd1_VSX(const uint32_t* in, const uint32_t* upper,
   u32x4 prev = vec_splats(out[-1]);
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    const u8x16 src = (u8x16)vec_xl(0, (uint32_t*)&in[i]);
+    const u8x16 src = (u8x16)VEC_LOADU(0, (uint32_t*)&in[i]);
     const u8x16 sum0 = vec_add(src, SLLI(src, 4));    // a | a+b | b+c | c+d
     const u8x16 sum1 = vec_add(sum0, SLLI(sum0, 8));  // running sum
     const u8x16 res = vec_add(sum1, (u8x16)prev);
-    vec_xst((u32x4)res, 0, &out[i]);
+    VEC_STOREU((u32x4)res, 0, &out[i]);
     prev = vec_splat((u32x4)res, 3);  // replicate last pixel
   }
   if (i != num_pixels) {
@@ -297,9 +298,9 @@ static void PredictorAdd1_VSX(const uint32_t* in, const uint32_t* upper,
                                     uint32_t* WEBP_RESTRICT out) {             \
     int i;                                                                     \
     for (i = 0; i + 4 <= num_pixels; i += 4) {                                 \
-      const u8x16 src = (u8x16)vec_xl(0, (uint32_t*)&in[i]);                   \
-      const u8x16 other = (u8x16)vec_xl(0, (uint32_t*)&(IN));                  \
-      vec_xst((u32x4)vec_add(src, other), 0, &out[i]);                         \
+      const u8x16 src = (u8x16)VEC_LOADU(0, (uint32_t*)&in[i]);                   \
+      const u8x16 other = (u8x16)VEC_LOADU(0, (uint32_t*)&(IN));                  \
+      VEC_STOREU((u32x4)vec_add(src, other), 0, &out[i]);                         \
     }                                                                          \
     if (i != num_pixels) {                                                     \
       VP8LPredictorsAdd_C[(X)](in + i, upper + i, num_pixels - i, out + i);    \
@@ -323,10 +324,10 @@ GENERATE_PREDICTOR_ADD(Predictor13_VSX, PredictorAdd13_VSX)
                                     uint32_t* WEBP_RESTRICT out) {             \
     int i;                                                                     \
     for (i = 0; i + 4 <= num_pixels; i += 4) {                                 \
-      const u8x16 Tother = (u8x16)vec_xl(0, (uint32_t*)&(IN));                 \
-      const u8x16 T = (u8x16)vec_xl(0, (uint32_t*)&upper[i]);                  \
-      const u8x16 src = (u8x16)vec_xl(0, (uint32_t*)&in[i]);                   \
-      vec_xst((u32x4)vec_add(Average2_u8(T, Tother), src), 0, &out[i]);        \
+      const u8x16 Tother = (u8x16)VEC_LOADU(0, (uint32_t*)&(IN));                 \
+      const u8x16 T = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i]);                  \
+      const u8x16 src = (u8x16)VEC_LOADU(0, (uint32_t*)&in[i]);                   \
+      VEC_STOREU((u32x4)vec_add(Average2_u8(T, Tother), src), 0, &out[i]);        \
     }                                                                          \
     if (i != num_pixels) {                                                     \
       VP8LPredictorsAdd_C[(X)](in + i, upper + i, num_pixels - i, out + i);    \
@@ -342,10 +343,10 @@ static void PredictorAdd10_VSX(const uint32_t* in, const uint32_t* upper,
   u8x16 L = (u8x16)Lane0(out[-1]);
   int i, k;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    u8x16 src = (u8x16)vec_xl(0, (uint32_t*)&in[i]);
-    u8x16 TL = (u8x16)vec_xl(0, (uint32_t*)&upper[i - 1]);
-    const u8x16 T = (u8x16)vec_xl(0, (uint32_t*)&upper[i]);
-    const u8x16 TR = (u8x16)vec_xl(0, (uint32_t*)&upper[i + 1]);
+    u8x16 src = (u8x16)VEC_LOADU(0, (uint32_t*)&in[i]);
+    u8x16 TL = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i - 1]);
+    const u8x16 T = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i]);
+    const u8x16 TR = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i + 1]);
     u8x16 avgTTR = Average2_u8(T, TR);
     for (k = 0; k < 4; ++k) {
       const u8x16 avg = Average2_u8(avgTTR, Average2_u8(L, TL));
@@ -368,9 +369,9 @@ static void PredictorAdd11_VSX(const uint32_t* in, const uint32_t* upper,
   u8x16 L = (u8x16)Lane0(out[-1]);
   int i, k;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
-    u8x16 T = (u8x16)vec_xl(0, (uint32_t*)&upper[i]);
-    u8x16 TL = (u8x16)vec_xl(0, (uint32_t*)&upper[i - 1]);
-    u8x16 src = (u8x16)vec_xl(0, (uint32_t*)&in[i]);
+    u8x16 T = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i]);
+    u8x16 TL = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i - 1]);
+    u8x16 src = (u8x16)VEC_LOADU(0, (uint32_t*)&in[i]);
     u8x16 pa = (u8x16)vec_sum4s(vec_or(vec_subs(T, TL), vec_subs(TL, T)), z32);
     for (k = 0; k < 4; ++k) {
       const u32x4 pb = vec_sum4s(vec_or(vec_subs(L, TL), vec_subs(TL, L)), z32);
@@ -405,9 +406,9 @@ static void PredictorAdd12_VSX(const uint32_t* in, const uint32_t* upper,
   int i;
   for (i = 0; i + 4 <= num_pixels; i += 4) {
     int out_idx = 0;
-    u8x16 src = (u8x16)vec_xl(0, (uint32_t*)&in[i]);
-    const u8x16 T = (u8x16)vec_xl(0, (uint32_t*)&upper[i]);
-    const u8x16 TL = (u8x16)vec_xl(0, (uint32_t*)&upper[i - 1]);
+    u8x16 src = (u8x16)VEC_LOADU(0, (uint32_t*)&in[i]);
+    const u8x16 T = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i]);
+    const u8x16 TL = (u8x16)VEC_LOADU(0, (uint32_t*)&upper[i - 1]);
     // 16-bit gradient basis T - TL for the four pixels (low and high halves).
     i16x8 diff_lo =
         vec_sub((i16x8)WMERGEH(T, kZero), (i16x8)WMERGEH(TL, kZero));

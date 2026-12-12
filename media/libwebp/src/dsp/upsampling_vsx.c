@@ -19,6 +19,7 @@
 #include <assert.h>
 #include <string.h>
 
+#include "src/dsp/common_vsx.h"
 #include "src/dsp/cpu.h"
 #include "src/dsp/yuv.h"
 #include "src/webp/decode.h"
@@ -38,10 +39,10 @@ static void Upsample32Pixels(const uint8_t* WEBP_RESTRICT r1,
                              const uint8_t* WEBP_RESTRICT r2,
                              uint8_t* WEBP_RESTRICT out) {
   const u8x16 one = vec_splats((unsigned char)1);
-  const u8x16 a = vec_xl(0, (const unsigned char*)r1);
-  const u8x16 b = vec_xl(1, (const unsigned char*)r1);
-  const u8x16 c = vec_xl(0, (const unsigned char*)r2);
-  const u8x16 d = vec_xl(1, (const unsigned char*)r2);
+  const u8x16 a = VEC_LOADU(0, (const unsigned char*)r1);
+  const u8x16 b = VEC_LOADU(1, (const unsigned char*)r1);
+  const u8x16 c = VEC_LOADU(0, (const unsigned char*)r2);
+  const u8x16 d = VEC_LOADU(1, (const unsigned char*)r2);
   const u8x16 s = vec_avg(a, d);
   const u8x16 t = vec_avg(b, c);
   const u8x16 st = vec_xor(s, t);
@@ -52,10 +53,10 @@ static void Upsample32Pixels(const uint8_t* WEBP_RESTRICT r1,
   const u8x16 diag2 = GET_M(vec_xor(a, d), s);
   const u8x16 ta = vec_avg(a, diag1), tb = vec_avg(b, diag2);
   const u8x16 tc = vec_avg(c, diag2), td = vec_avg(d, diag1);
-  vec_xst(vec_mergeh(ta, tb), 0, out);
-  vec_xst(vec_mergel(ta, tb), 0, out + 16);
-  vec_xst(vec_mergeh(tc, td), 0, out + 64);
-  vec_xst(vec_mergel(tc, td), 0, out + 80);
+  VEC_STOREU(vec_mergeh(ta, tb), 0, out);
+  VEC_STOREU(vec_mergel(ta, tb), 0, out + 16);
+  VEC_STOREU(vec_mergeh(tc, td), 0, out + 64);
+  VEC_STOREU(vec_mergel(tc, td), 0, out + 80);
 }
 
 #define UPSAMPLE_FUNC(FUNC_NAME, FUNC, FUNC32, XSTEP)                          \
