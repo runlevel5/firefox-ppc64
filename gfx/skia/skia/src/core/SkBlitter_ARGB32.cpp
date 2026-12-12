@@ -480,12 +480,55 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
         }
     }
 
-#elif defined(SK_CPU_PPC) && defined(__VSX__) && defined(SK_CPU_LENDIAN)
+#elif defined(SK_CPU_PPC) && defined(__VSX__)
     #include <altivec.h>
 
     // Native VSX/AltiVec port of the SSE2 LCD-subpixel blend block below.
     // Same algorithm — only the intrinsics change. Translations follow the
     // GCC ppc_wrappers pattern (vec_mergeh/l, vec_packsu, etc.).
+    //
+    // The arithmetic works on SkPMColor values, whose channel shifts describe a
+    // little-endian view of the pixel. On big-endian the destination row is
+    // therefore byte-swapped per pixel after the load and before the store (the
+    // vector form of BE_CONVERT), and zero-extension puts the zero byte first.
+
+    // Convert four pixels between memory order and SkPMColor values.
+    static inline __vector unsigned char vsx_be_convert(__vector unsigned char v) {
+    #if defined(SK_CPU_BENDIAN)
+        const __vector unsigned char swap = (__vector unsigned char){
+            3,2,1,0, 7,6,5,4, 11,10,9,8, 15,14,13,12
+        };
+        return vec_perm(v, v, swap);
+    #else
+        return v;
+    #endif
+    }
+    // Zero-extend the first/last 8 bytes to 16-bit lanes.
+    static inline __vector unsigned short vsx_widen_h(__vector unsigned char v) {
+        const __vector unsigned char zeros = vec_splats((unsigned char)0);
+    #if defined(SK_CPU_BENDIAN)
+        return (__vector unsigned short)vec_mergeh(zeros, v);
+    #else
+        return (__vector unsigned short)vec_mergeh(v, zeros);
+    #endif
+    }
+    static inline __vector unsigned short vsx_widen_l(__vector unsigned char v) {
+        const __vector unsigned char zeros = vec_splats((unsigned char)0);
+    #if defined(SK_CPU_BENDIAN)
+        return (__vector unsigned short)vec_mergel(zeros, v);
+    #else
+        return (__vector unsigned short)vec_mergel(v, zeros);
+    #endif
+    }
+    // Zero-extend four 16-bit masks in the first 8 bytes to 32-bit lanes.
+    static inline __vector unsigned char vsx_widen_mask(__vector unsigned char v) {
+        const __vector unsigned short zeros = vec_splats((unsigned short)0);
+    #if defined(SK_CPU_BENDIAN)
+        return (__vector unsigned char)vec_mergeh(zeros, (__vector unsigned short)v);
+    #else
+        return (__vector unsigned char)vec_mergeh((__vector unsigned short)v, zeros);
+    #endif
+    }
 
     // The following (left) shifts cause the top 5 bits of the mask components to
     // line up with the corresponding components in an SkPMColor.
@@ -564,9 +607,8 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
                       vec_or((__vector unsigned char)g, (__vector unsigned char)b));
 
         // Interleave into 16-bit words.
-        const __vector unsigned char zeros = vec_splats((unsigned char)0);
-        __vector unsigned short maskLo = (__vector unsigned short)vec_mergeh(mask, zeros);
-        __vector unsigned short maskHi = (__vector unsigned short)vec_mergel(mask, zeros);
+        __vector unsigned short maskLo = vsx_widen_h(mask);
+        __vector unsigned short maskHi = vsx_widen_l(mask);
 
         // Upscale 0..31 -> 0..32 by adding (mask >> 4).
         const __vector unsigned short v4 = vec_splats((unsigned short)4);
@@ -583,8 +625,8 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
         maskHi = vec_sr(maskHi, v8);
 
         // Unpack dst into 16-bit words.
-        __vector signed short dstLo = (__vector signed short)vec_mergeh(dst, zeros);
-        __vector signed short dstHi = (__vector signed short)vec_mergel(dst, zeros);
+        __vector signed short dstLo = (__vector signed short)vsx_widen_h(dst);
+        __vector signed short dstHi = (__vector signed short)vsx_widen_l(dst);
         // mask = (src - dst) * mask
         __vector signed short srcS = (__vector signed short)src;
         __vector signed short mLoS = vec_mul((__vector signed short)maskLo, vec_sub(srcS, dstLo));
@@ -620,17 +662,16 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
         mask = vec_or(vec_or(a, (__vector unsigned char)r),
                       vec_or((__vector unsigned char)g, (__vector unsigned char)b));
 
-        const __vector unsigned char zeros = vec_splats((unsigned char)0);
-        __vector unsigned short maskLo = (__vector unsigned short)vec_mergeh(mask, zeros);
-        __vector unsigned short maskHi = (__vector unsigned short)vec_mergel(mask, zeros);
+        __vector unsigned short maskLo = vsx_widen_h(mask);
+        __vector unsigned short maskHi = vsx_widen_l(mask);
 
         const __vector unsigned short v4 = vec_splats((unsigned short)4);
         const __vector unsigned short v5 = vec_splats((unsigned short)5);
         maskLo = vec_add(maskLo, vec_sr(maskLo, v4));
         maskHi = vec_add(maskHi, vec_sr(maskHi, v4));
 
-        __vector signed short dstLo = (__vector signed short)vec_mergeh(dst, zeros);
-        __vector signed short dstHi = (__vector signed short)vec_mergel(dst, zeros);
+        __vector signed short dstLo = (__vector signed short)vsx_widen_h(dst);
+        __vector signed short dstHi = (__vector signed short)vsx_widen_l(dst);
         __vector signed short srcS = (__vector signed short)src;
         __vector signed short mLoS = vec_mul((__vector signed short)maskLo, vec_sub(srcS, dstLo));
         __vector signed short mHiS = vec_mul((__vector signed short)maskHi, vec_sub(srcS, dstHi));
@@ -655,19 +696,20 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
         if (width >= 4) {
             SkASSERT(SkIsAlign4((uintptr_t) dst));
             while (!SkIsAlign16((uintptr_t) dst)) {
-                *dst = blend_lcd16(srcA, srcR, srcG, srcB, *dst, *mask);
+                *dst = BE_CONVERT(blend_lcd16(srcA, srcR, srcG, srcB, BE_CONVERT(*dst), *mask));
                 mask++; dst++; width--;
             }
 
             // Replicate source across 4 lanes, then unpack low half to interleaved 16-bit.
             uint32_t srcPM = SkPackARGB32(0xFF, srcR, srcG, srcB);
             __vector unsigned int src_v32 = vec_splats(srcPM);
-            const __vector unsigned char zeros = vec_splats((unsigned char)0);
-            __vector unsigned char src_v = vec_mergeh((__vector unsigned char)src_v32, zeros);
+            __vector unsigned char src_v =
+                (__vector unsigned char)vsx_widen_h((__vector unsigned char)src_v32);
             __vector unsigned char srcA_v = (__vector unsigned char)vec_splats((unsigned short)srcA);
 
             while (width >= 4) {
-                __vector unsigned char dst_v = vec_xl(0, (const unsigned char*)dst);
+                __vector unsigned char dst_v =
+                    vsx_be_convert(vec_xl(0, (const unsigned char*)dst));
                 // Load 8 bytes (4x uint16 mask) into low half of vector.
                 uint64_t mlo;
                 memcpy(&mlo, mask, sizeof(mlo));
@@ -682,18 +724,17 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
                     // Zero-extend the 4 uint16 masks to 4 uint32 (16-bit-granularity
                     // merge, matching SSE2's _mm_unpacklo_epi16); a char-granularity
                     // merge would byte-stretch the RGB565 value and misplace the shifts.
-                    mask_v = (__vector unsigned char)vec_mergeh((__vector unsigned short)mask_v,
-                                                               (__vector unsigned short)zeros);
+                    mask_v = vsx_widen_mask(mask_v);
                     __vector unsigned char result =
                         blend_lcd16_vsx(src_v, dst_v, mask_v, srcA_v);
-                    vec_xst(result, 0, (unsigned char*)dst);
+                    vec_xst(vsx_be_convert(result), 0, (unsigned char*)dst);
                 }
                 dst += 4; mask += 4; width -= 4;
             }
         }
 
         while (width > 0) {
-            *dst = blend_lcd16(srcA, srcR, srcG, srcB, *dst, *mask);
+            *dst = BE_CONVERT(blend_lcd16(srcA, srcR, srcG, srcB, BE_CONVERT(*dst), *mask));
             mask++; dst++; width--;
         }
     }
@@ -710,17 +751,19 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
         if (width >= 4) {
             SkASSERT(SkIsAlign4((uintptr_t) dst));
             while (!SkIsAlign16((uintptr_t) dst)) {
-                *dst = blend_lcd16_opaque(srcR, srcG, srcB, *dst, *mask, opaqueDst);
+                *dst = BE_CONVERT(blend_lcd16_opaque(srcR, srcG, srcB, BE_CONVERT(*dst), *mask,
+                                                    opaqueDst));
                 mask++; dst++; width--;
             }
 
             uint32_t srcPM = SkPackARGB32(0xFF, srcR, srcG, srcB);
             __vector unsigned int src_v32 = vec_splats(srcPM);
-            const __vector unsigned char zeros = vec_splats((unsigned char)0);
-            __vector unsigned char src_v = vec_mergeh((__vector unsigned char)src_v32, zeros);
+            __vector unsigned char src_v =
+                (__vector unsigned char)vsx_widen_h((__vector unsigned char)src_v32);
 
             while (width >= 4) {
-                __vector unsigned char dst_v = vec_xl(0, (const unsigned char*)dst);
+                __vector unsigned char dst_v =
+                    vsx_be_convert(vec_xl(0, (const unsigned char*)dst));
                 uint64_t mlo;
                 memcpy(&mlo, mask, sizeof(mlo));
                 __vector unsigned long long mask_low =
@@ -732,18 +775,18 @@ static inline SkPMColor blend_lcd16_opaque(int srcR, int srcG, int srcB,
                     // Zero-extend the 4 uint16 masks to 4 uint32 (16-bit-granularity
                     // merge, matching SSE2's _mm_unpacklo_epi16); a char-granularity
                     // merge would byte-stretch the RGB565 value and misplace the shifts.
-                    mask_v = (__vector unsigned char)vec_mergeh((__vector unsigned short)mask_v,
-                                                               (__vector unsigned short)zeros);
+                    mask_v = vsx_widen_mask(mask_v);
                     __vector unsigned char result =
                         blend_lcd16_opaque_vsx(src_v, dst_v, mask_v);
-                    vec_xst(result, 0, (unsigned char*)dst);
+                    vec_xst(vsx_be_convert(result), 0, (unsigned char*)dst);
                 }
                 dst += 4; mask += 4; width -= 4;
             }
         }
 
         while (width > 0) {
-            *dst = blend_lcd16_opaque(srcR, srcG, srcB, *dst, *mask, opaqueDst);
+            *dst = BE_CONVERT(blend_lcd16_opaque(srcR, srcG, srcB, BE_CONVERT(*dst), *mask,
+                                                    opaqueDst));
             mask++; dst++; width--;
         }
     }
