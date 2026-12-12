@@ -22,6 +22,8 @@
     #include <lasxintrin.h>
 #elif SK_CPU_LSX_LEVEL >= SK_CPU_LSX_LEVEL_LSX
     #include <lsxintrin.h>
+#elif defined(SK_CPU_PPC_VMX)
+    #include "src/base/SkVMX.h"
 #endif
 
 // This file is included in multiple translation units with different #defines set enabling
@@ -84,7 +86,7 @@ SI float reciprocal_alpha(float a) {
     auto q = F4{1.0f} / vA;
     return _mm_and_ps(sk_bit_cast<__m128>(vA != F4{0.0f}), q)[0];
 }
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
+#elif defined(SK_CPU_PPC_VMX) && defined(__VSX__)
 // -- VSX -- Harden against timing attacks.
 // vec_splats / vec_div / vec_cmpgt / vec_and each map to a single VSX op on
 // both GCC and Clang. vec_cmpgt(vA, 0) is exact for the non-negative-alpha
@@ -1108,7 +1110,7 @@ void rgbA_to_BGRA(uint32_t* dst, const uint32_t* src, int count) {
     rgbA_to_BGRA_portable(dst, src, count);
 }
 
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
+#elif defined(SK_CPU_PPC_VMX)
 // -- VSX -- Native Power VSX/AltiVec ports of the SSSE3 swizzlers below.
 // Each _mm_* operation is replaced by the corresponding vec_* sequence per
 // the GCC ppc_wrappers translation pattern (vec_mergeh/l, vec_perm, and the
@@ -1220,24 +1222,26 @@ static void premul_should_swapRB(bool kSwapRB, uint32_t* dst, const uint32_t* sr
         *hi = pixels_l(rg2, ba2);
     };
 
+    auto proc = kSwapRB ? RGBA_to_bgrA_portable : RGBA_to_rgbA_portable;
+    SK_VMX_ALIGN_DST(dst, count, (proc(dst, src, 1), dst++, src++, count--));
+
     while (count >= 8) {
-        __vector unsigned char lo = vec_xl(0, (const unsigned char*)(src + 0));
-        __vector unsigned char hi = vec_xl(0, (const unsigned char*)(src + 4));
+        __vector unsigned char lo = sk_vmx_loadu(src + 0);
+        __vector unsigned char hi = sk_vmx_loadu(src + 4);
         premul8(&lo, &hi);
-        vec_xst(lo, 0, (unsigned char*)(dst + 0));
-        vec_xst(hi, 0, (unsigned char*)(dst + 4));
+        sk_vmx_store_dst(lo, dst + 0);
+        sk_vmx_store_dst(hi, dst + 4);
         src += 8; dst += 8; count -= 8;
     }
 
     if (count >= 4) {
-        __vector unsigned char lo = vec_xl(0, (const unsigned char*)src);
+        __vector unsigned char lo = sk_vmx_loadu(src);
         __vector unsigned char hi = (__vector unsigned char){0};
         premul8(&lo, &hi);
-        vec_xst(lo, 0, (unsigned char*)dst);
+        sk_vmx_store_dst(lo, dst);
         src += 4; dst += 4; count -= 4;
     }
 
-    auto proc = kSwapRB ? RGBA_to_bgrA_portable : RGBA_to_rgbA_portable;
     proc(dst, src, count);
 }
 
@@ -1259,18 +1263,20 @@ void RGBA_to_BGRA(uint32_t* dst, const uint32_t* src, int count) {
         2,1,0,3, 6,5,4,7, 10,9,8,11, 14,13,12,15
     };
 #endif
+    SK_VMX_ALIGN_DST(dst, count, (RGBA_to_BGRA_portable(dst, src, 1), dst++, src++, count--));
     while (count >= 4) {
-        __vector unsigned char rgba = vec_xl(0, (const unsigned char*)src);
+        __vector unsigned char rgba = sk_vmx_loadu(src);
         __vector unsigned char bgra = vec_perm(rgba, rgba, swapRB);
-        vec_xst(bgra, 0, (unsigned char*)dst);
+        sk_vmx_store_dst(bgra, dst);
         src += 4; dst += 4; count -= 4;
     }
     RGBA_to_BGRA_portable(dst, src, count);
 }
 
 void grayA_to_RGBA(uint32_t dst[], const uint8_t* src, int count) {
+    SK_VMX_ALIGN_DST(dst, count, (grayA_to_RGBA_portable(dst, src, 1), dst++, src += 2, count--));
     while (count >= 8) {
-        __vector unsigned short ga = (__vector unsigned short)vec_xl(0, src);
+        __vector unsigned short ga = (__vector unsigned short)sk_vmx_loadu(src);
 #ifdef SK_CPU_BENDIAN
         // The lanes load as (g << 8) | a; rotate to the (a << 8) | g that the
         // high half of a pixel needs.
@@ -1284,16 +1290,17 @@ void grayA_to_RGBA(uint32_t dst[], const uint8_t* src, int count) {
                 vec_and(ga, vec_splats((unsigned short)0x00FF)),
                 vec_sl (ga, vec_splats((unsigned short)8)));
 #endif
-        vec_xst(pixels_h(gg, ga), 0, (unsigned char*)(dst + 0));
-        vec_xst(pixels_l(gg, ga), 0, (unsigned char*)(dst + 4));
+        sk_vmx_store_dst(pixels_h(gg, ga), dst + 0);
+        sk_vmx_store_dst(pixels_l(gg, ga), dst + 4);
         src += 8 * 2; dst += 8; count -= 8;
     }
     grayA_to_RGBA_portable(dst, src, count);
 }
 
 void grayA_to_rgbA(uint32_t dst[], const uint8_t* src, int count) {
+    SK_VMX_ALIGN_DST(dst, count, (grayA_to_rgbA_portable(dst, src, 1), dst++, src += 2, count--));
     while (count >= 8) {
-        __vector unsigned short grayA = (__vector unsigned short)vec_xl(0, src);
+        __vector unsigned short grayA = (__vector unsigned short)sk_vmx_loadu(src);
         const __vector unsigned short v8 = vec_splats((unsigned short)8);
 #ifdef SK_CPU_BENDIAN
         __vector unsigned short g0 = vec_sr   (grayA, v8);
@@ -1305,8 +1312,8 @@ void grayA_to_rgbA(uint32_t dst[], const uint8_t* src, int count) {
         g0 = scale(g0, a0);
         __vector unsigned short gg = vec_or(g0, vec_sl(g0, v8));
         __vector unsigned short ga = vec_or(g0, vec_sl(a0, v8));
-        vec_xst(pixels_h(gg, ga), 0, (unsigned char*)(dst + 0));
-        vec_xst(pixels_l(gg, ga), 0, (unsigned char*)(dst + 4));
+        sk_vmx_store_dst(pixels_h(gg, ga), dst + 0);
+        sk_vmx_store_dst(pixels_l(gg, ga), dst + 4);
         src += 8 * 2; dst += 8; count -= 8;
     }
     grayA_to_rgbA_portable(dst, src, count);
@@ -1348,22 +1355,24 @@ static void inverted_cmyk_to(Format format, uint32_t* dst, const uint32_t* src, 
         *hi = pixels_l(rg, ba);
     };
 
+    auto proc = (kBGR1 == format) ? inverted_CMYK_to_BGR1_portable : inverted_CMYK_to_RGB1_portable;
+    SK_VMX_ALIGN_DST(dst, count, (proc(dst, src, 1), dst++, src++, count--));
+
     while (count >= 8) {
-        __vector unsigned char lo = vec_xl(0, (const unsigned char*)(src + 0));
-        __vector unsigned char hi = vec_xl(0, (const unsigned char*)(src + 4));
+        __vector unsigned char lo = sk_vmx_loadu(src + 0);
+        __vector unsigned char hi = sk_vmx_loadu(src + 4);
         convert8(&lo, &hi);
-        vec_xst(lo, 0, (unsigned char*)(dst + 0));
-        vec_xst(hi, 0, (unsigned char*)(dst + 4));
+        sk_vmx_store_dst(lo, dst + 0);
+        sk_vmx_store_dst(hi, dst + 4);
         src += 8; dst += 8; count -= 8;
     }
     if (count >= 4) {
-        __vector unsigned char lo = vec_xl(0, (const unsigned char*)src);
+        __vector unsigned char lo = sk_vmx_loadu(src);
         __vector unsigned char hi = (__vector unsigned char){0};
         convert8(&lo, &hi);
-        vec_xst(lo, 0, (unsigned char*)dst);
+        sk_vmx_store_dst(lo, dst);
         src += 4; dst += 4; count -= 4;
     }
-    auto proc = (kBGR1 == format) ? inverted_CMYK_to_BGR1_portable : inverted_CMYK_to_RGB1_portable;
     proc(dst, src, count);
 }
 
@@ -2034,11 +2043,12 @@ static void gray_to_RGB1_portable(uint32_t dst[], const uint8_t* src, int count)
         }
         gray_to_RGB1_portable(dst, src, count);
     }
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
+#elif defined(SK_CPU_PPC_VMX)
     void gray_to_RGB1(uint32_t dst[], const uint8_t* src, int count) {
         const __vector unsigned char alphas = vec_splats((unsigned char)0xFF);
+        SK_VMX_ALIGN_DST(dst, count, (gray_to_RGB1_portable(dst, src, 1), dst++, src++, count--));
         while (count >= 16) {
-            __vector unsigned char grays = vec_xl(0, src);
+            __vector unsigned char grays = sk_vmx_loadu(src);
 
             // Replicate gray byte: gg = unpack(gray, gray) per 8-bit lane.
             __vector unsigned char gg_lo = vec_mergeh(grays, grays);
@@ -2069,10 +2079,10 @@ static void gray_to_RGB1_portable(uint32_t dst[], const uint8_t* src, int count)
                                                        (__vector unsigned short)ga_hi);
 #endif
 
-            vec_xst((__vector unsigned char)ggga0, 0, (unsigned char*)(dst +  0));
-            vec_xst((__vector unsigned char)ggga1, 0, (unsigned char*)(dst +  4));
-            vec_xst((__vector unsigned char)ggga2, 0, (unsigned char*)(dst +  8));
-            vec_xst((__vector unsigned char)ggga3, 0, (unsigned char*)(dst + 12));
+            sk_vmx_store_dst((__vector unsigned char)ggga0, dst +  0);
+            sk_vmx_store_dst((__vector unsigned char)ggga1, dst +  4);
+            sk_vmx_store_dst((__vector unsigned char)ggga2, dst +  8);
+            sk_vmx_store_dst((__vector unsigned char)ggga3, dst + 12);
 
             src += 16;
             dst += 16;
@@ -2270,7 +2280,7 @@ static void RGB_to_BGR1_portable(uint32_t dst[], const uint8_t* src, int count) 
     void RGB_to_BGR1(uint32_t dst[], const uint8_t* src, int count) {
         insert_alpha_should_swaprb(true, dst, src, count);
     }
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
+#elif defined(SK_CPU_PPC_VMX)
     static void insert_alpha_should_swaprb(bool kSwapRB,
                                            uint32_t dst[], const uint8_t* src, int count) {
         // alphaMask = 0xFF000000 per 32-bit lane -> bytes in memory are
@@ -2292,15 +2302,16 @@ static void RGB_to_BGR1_portable(uint32_t dst[], const uint8_t* src, int count) 
             : (__vector unsigned char){0,1,2,0, 3,4,5,0, 6,7,8,0,  9,10,11,0};
 #endif
 
+        auto proc = kSwapRB ? RGB_to_BGR1_portable : RGB_to_RGB1_portable;
+        SK_VMX_ALIGN_DST(dst, count, (proc(dst, src, 1), dst++, src += 3, count--));
         while (count >= 6) {
-            __vector unsigned char rgb = vec_xl(0, src);
+            __vector unsigned char rgb = sk_vmx_loadu(src);
             __vector unsigned char rgba = vec_or(vec_perm(rgb, rgb, expand), alphaMask);
-            vec_xst(rgba, 0, (unsigned char*)dst);
+            sk_vmx_store_dst(rgba, dst);
             src += 4*3;
             dst += 4;
             count -= 4;
         }
-        auto proc = kSwapRB ? RGB_to_BGR1_portable : RGB_to_RGB1_portable;
         proc(dst, src, count);
     }
 

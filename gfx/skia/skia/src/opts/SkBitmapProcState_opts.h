@@ -29,8 +29,8 @@
     #include <lasxintrin.h>
 #elif SK_CPU_LSX_LEVEL >= SK_CPU_LSX_LEVEL_LSX
     #include <lsxintrin.h>
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
-    #include <altivec.h>
+#elif defined(SK_CPU_PPC_VMX)
+    #include "src/base/SkVMX.h"
 #endif
 
 namespace SK_OPTS_NS {
@@ -262,7 +262,7 @@ static void decode_packed_coordinates_and_weight(U32 packed, Out* v0, Out* v1, O
         }
     }
 
-#elif defined(SK_CPU_PPC) && defined(__VSX__)
+#elif defined(SK_CPU_PPC_VMX)
 
     // Helper: scalar uint32_t -> 16-byte vector with x in low 32 bits, zero elsewhere.
     // Equivalent of x86's _mm_cvtsi32_si128.
@@ -316,10 +316,18 @@ static void decode_packed_coordinates_and_weight(U32 packed, Out* v0, Out* v1, O
                                                               vsx_cvt_u32_to_vec(A1));
             __vector unsigned char interlaced_B = vec_mergeh(vsx_cvt_u32_to_vec(B0),
                                                               vsx_cvt_u32_to_vec(B1));
-            // _mm_unpacklo_epi64 = vec_mergeh on long long.
-            __vector long long lo64 = vec_mergeh((__vector long long)interlaced_A,
-                                                 (__vector long long)interlaced_B);
-            return vsx_maddubs_epi16((__vector unsigned char)lo64, interlaced_x_weights);
+            // _mm_unpacklo_epi64 = vec_mergeh on long long, or a permute of the two
+            // first halves where there are no 64-bit lanes.
+        #if defined(__VSX__)
+            __vector unsigned char lo64 = (__vector unsigned char)
+                vec_mergeh((__vector long long)interlaced_A, (__vector long long)interlaced_B);
+        #else
+            const __vector unsigned char first_halves = (__vector unsigned char){
+                0,1,2,3,4,5,6,7, 16,17,18,19,20,21,22,23
+            };
+            __vector unsigned char lo64 = vec_perm(interlaced_A, interlaced_B, first_halves);
+        #endif
+            return vsx_maddubs_epi16(lo64, interlaced_x_weights);
         };
 
         // Interpolate {A0..A3} --> output pixel A, and {B0..B3} --> output pixel B.
@@ -366,11 +374,11 @@ static void decode_packed_coordinates_and_weight(U32 packed, Out* v0, Out* v1, O
             __vector unsigned int wx;
 
             // decode_packed_coordinates_and_weight(), 4x.
-            __vector unsigned int packed = (__vector unsigned int)vec_xl(0, (const unsigned char*)xy);
+            __vector unsigned int packed = (__vector unsigned int)sk_vmx_loadu(xy);
             __vector unsigned int x0_v = vec_sr(packed, vec_splats(18u));
             __vector unsigned int x1_v = vec_and(packed, vec_splats(0x3fffu));
-            vec_xst((__vector unsigned char)x0_v, 0, (unsigned char*)x0);
-            vec_xst((__vector unsigned char)x1_v, 0, (unsigned char*)x1);
+            sk_vmx_storeu((__vector unsigned char)x0_v, x0);
+            sk_vmx_storeu((__vector unsigned char)x1_v, x1);
             wx = vec_and(vec_sr(packed, vec_splats(14u)), vec_splats(0xfu));  // [0,15]
 
             // Splat each x weight 4x (for each color channel) as wr for pixels on the right at x1,
@@ -406,7 +414,7 @@ static void decode_packed_coordinates_and_weight(U32 packed, Out* v0, Out* v1, O
 
             // Pack 16-bit signed -> 8-bit unsigned with saturation, write 4 pixels.
             __vector unsigned char packed_out = vec_packsu(AB, CD);
-            vec_xst(packed_out, 0, (unsigned char*)colors);
+            sk_vmx_storeu(packed_out, colors);
             xy     += 4;
             colors += 4;
             count  -= 4;
