@@ -19,13 +19,13 @@
 #include <assert.h>
 #include <string.h>
 
+#include "src/dsp/common_vsx.h"
 #include "src/dsp/cpu.h"
 #include "src/webp/types.h"
 
 typedef __vector unsigned char u8x16;
 typedef __vector unsigned short u16x8;
 typedef __vector signed short i16x8;
-typedef __vector unsigned long long u64x2;
 
 // Byte-wise shifts of the whole 128-bit register, matching the little-endian
 // semantics of _mm_slli_si128 / _mm_srli_si128. 'n' must be a literal. vec_sld
@@ -44,12 +44,18 @@ typedef __vector unsigned long long u64x2;
 
 // Loads 8 bytes from 'p' into the low half of a vector (high half undefined).
 static WEBP_INLINE u8x16 Load8(const uint8_t* p) {
+#if defined(__VSX__)
   uint64_t v;
   memcpy(&v, p, 8);
   // uint64_t is 'unsigned long' under LP64, which is ambiguous between the
   // 'unsigned long long' and 'unsigned __int128' vec_splats() overloads on
   // clang; cast to an exact-match type.
   return (u8x16)vec_splats((unsigned long long)v);
+#else
+  u8x16 v = vec_splats((unsigned char)0);
+  memcpy(&v, p, 8);
+  return v;
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -58,7 +64,9 @@ static WEBP_INLINE u8x16 Load8(const uint8_t* p) {
 static void HorizontalUnfilter_VSX(const uint8_t* prev, const uint8_t* in,
                                    uint8_t* out, int width) {
   const u8x16 zero = vec_splats((unsigned char)0);
-  const u64x2 sh56 = vec_splats((unsigned long long)56);
+#if defined(__VSX__)
+  const __vector unsigned long long sh56 = vec_splats((unsigned long long)56);
+#endif
   u8x16 last;
   int i;
   out[0] = (uint8_t)(in[0] + (prev == NULL ? 0 : prev[0]));
@@ -76,10 +84,12 @@ static void HorizontalUnfilter_VSX(const uint8_t* prev, const uint8_t* in,
     memcpy(out + i, &A7, 8);
     // Broadcast out[i + 7] (byte 7) to byte 0. It is the u64's most-significant
     // byte on LE and least-significant on BE, so the shift direction flips.
-#if (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-    last = (u8x16)vec_sl((u64x2)A7, sh56);
+#if !defined(__VSX__)
+    last = SRLI(SLLI(A7, 8), 15);
+#elif (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+    last = (u8x16)vec_sl((__vector unsigned long long)A7, sh56);
 #else
-    last = (u8x16)vec_sr((u64x2)A7, sh56);
+    last = (u8x16)vec_sr((__vector unsigned long long)A7, sh56);
 #endif
   }
   for (; i < width; ++i) out[i] = (uint8_t)(in[i] + out[i - 1]);
@@ -96,12 +106,12 @@ static void VerticalUnfilter_VSX(const uint8_t* prev, const uint8_t* in,
     int i;
     const int max_pos = width & ~31;
     for (i = 0; i < max_pos; i += 32) {
-      const u8x16 A0 = vec_xl(0, (unsigned char*)&in[i + 0]);
-      const u8x16 A1 = vec_xl(0, (unsigned char*)&in[i + 16]);
-      const u8x16 B0 = vec_xl(0, (unsigned char*)&prev[i + 0]);
-      const u8x16 B1 = vec_xl(0, (unsigned char*)&prev[i + 16]);
-      vec_xst(vec_add(A0, B0), 0, (unsigned char*)&out[i + 0]);
-      vec_xst(vec_add(A1, B1), 0, (unsigned char*)&out[i + 16]);
+      const u8x16 A0 = VEC_LOADU(0, (unsigned char*)&in[i + 0]);
+      const u8x16 A1 = VEC_LOADU(0, (unsigned char*)&in[i + 16]);
+      const u8x16 B0 = VEC_LOADU(0, (unsigned char*)&prev[i + 0]);
+      const u8x16 B1 = VEC_LOADU(0, (unsigned char*)&prev[i + 16]);
+      VEC_STOREU(vec_add(A0, B0), 0, (unsigned char*)&out[i + 0]);
+      VEC_STOREU(vec_add(A1, B1), 0, (unsigned char*)&out[i + 16]);
     }
     for (; i < width; ++i) out[i] = (uint8_t)(in[i] + prev[i]);
   }
