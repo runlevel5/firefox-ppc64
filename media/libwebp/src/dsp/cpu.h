@@ -155,6 +155,22 @@
 #endif
 
 //------------------------------------------------------------------------------
+// PPC64 / Power VSX (ISA 2.07 / POWER8 baseline). Works on both endians: the
+// VSX kernels keep the little-endian vector lane order on big-endian via the
+// WMERGEH/WMERGEL widening-merge wrappers. Big-endian targets with only
+// AltiVec (PowerPC 970) build the same kernels through the fallbacks in
+// common_vsx.h.
+
+#if defined(__powerpc64__) && \
+    (defined(__VSX__) || (defined(__ALTIVEC__) && defined(__BIG_ENDIAN__)))
+#define WEBP_USE_VSX
+#endif
+
+#if defined(WEBP_USE_VSX) && !defined(WEBP_HAVE_VSX)
+#define WEBP_HAVE_VSX
+#endif
+
+//------------------------------------------------------------------------------
 
 #ifndef WEBP_DSP_OMIT_C_CODE
 #define WEBP_DSP_OMIT_C_CODE 1
@@ -308,7 +324,8 @@ typedef enum {
   kNEON,
   kMIPS32,
   kMIPSdspR2,
-  kMSA
+  kMSA,
+  kVSX
 } CPUFeature;
 
 // returns true if the CPU supports the feature.
