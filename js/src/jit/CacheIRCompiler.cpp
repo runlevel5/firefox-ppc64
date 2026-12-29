@@ -8518,7 +8518,7 @@ bool CacheIRCompiler::emitLoadTypeOfEqObjectResult(ObjOperandId objId,
     save.takeUnchecked(scratch);
     masm.PushRegsInMask(save);
 
-    using Fn = bool (*)(JSObject* obj, TypeofEqOperand operand);
+    using Fn = bool (*)(JSObject* obj, uint32_t rawOperand);
     masm.setupUnalignedABICall(scratch);
     masm.passABIArg(obj);
     masm.move32(Imm32(TypeofEqOperand(type, compareOp).rawValue()), scratch);

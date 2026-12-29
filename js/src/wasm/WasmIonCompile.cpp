@@ -1223,6 +1223,16 @@ class FunctionCompiler {
     return ins;
   }
 
+  // Where null checks can't be folded into memory accesses, check explicitly
+  // and return the checked definition, which the accesses must then use.
+  [[nodiscard]] MDefinition* nullCheckForAccess(MDefinition* ref) {
+    MaybeRefType type = ref->wasmRefType();
+    if (SignalNullChecks || (type.isSome() && !type.value().isNullable())) {
+      return ref;
+    }
+    return refAsNonNull(ref);
+  }
+
   [[nodiscard]] bool brOnNull(uint32_t relativeDepth, const DefVector& values,
                               const ResultType& type, MDefinition* condition,
                               BranchHint branchHint) {
@@ -5273,6 +5283,11 @@ class FunctionCompiler {
       MDefinition* arrayObject) {
     MOZ_ASSERT(arrayObject->type() == MIRType::WasmAnyRef);
 
+    arrayObject = nullCheckForAccess(arrayObject);
+    if (!arrayObject) {
+      return nullptr;
+    }
+
     auto* numElements = MWasmLoadField::New(
         alloc(), arrayObject, nullptr, WasmArrayObject::offsetOfNumElements(),
         mozilla::Nothing(), MIRType::Int32, MWideningOp::None,
@@ -8985,6 +9000,10 @@ bool FunctionCompiler::emitStructSet() {
   }
 
   // Check for null is done at writeValueToStructField.
+  structObject = nullCheckForAccess(structObject);
+  if (!structObject) {
+    return false;
+  }
 
   // And fill in the field.
   const StructType& structType = (*codeMeta().types)[typeIndex].structType();
@@ -9007,6 +9026,10 @@ bool FunctionCompiler::emitStructGet(FieldWideningOp wideningOp) {
   }
 
   // Check for null is done at readValueFromStructField.
+  structObject = nullCheckForAccess(structObject);
+  if (!structObject) {
+    return false;
+  }
 
   // And fetch the data.
   const StructType& structType = (*codeMeta().types)[typeIndex].structType();

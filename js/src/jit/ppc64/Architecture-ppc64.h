@@ -325,7 +325,7 @@ static const uint32_t SpillSlotSize = 16;
 static constexpr uint32_t ShadowStackSpace = 32;
 // The part of a caller's frame that precedes the parameter save area in the
 // native ABI.
-#if defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
 static constexpr uint32_t NativeLinkAreaSize = 48;
 #else
 static constexpr uint32_t NativeLinkAreaSize = 32;

@@ -1209,8 +1209,8 @@ static bool WasmLazyTieringEnabled(JSContext* cx, unsigned argc, Value* vp) {
 
   bool enabled =
       baseline && ion && JS::Prefs::wasm_lazy_tiering() &&
-      (JS::Prefs::wasm_lazy_tiering_synchronous() ||
-       (CanUseExtraThreads() && jit::CanFlushExecutionContextForAllThreads()));
+      (JS::Prefs::wasm_lazy_tiering_synchronous() || CanUseExtraThreads()) &&
+      jit::CanFlushExecutionContextForAllThreads();
 
   args.rval().setBoolean(enabled);
   return true;

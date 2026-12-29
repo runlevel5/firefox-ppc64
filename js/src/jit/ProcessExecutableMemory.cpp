@@ -577,6 +577,9 @@ static unsigned ProtectionSettingToFlags(ProtectionSetting protection) {
   }
 #    endif
   return true;
+#  elif defined(XP_AIX)
+  // AIX's MAP_FIXED fails instead of replacing the reservation.
+  return mprotect(addr, bytes, ProtectionSettingToFlags(protection)) == 0;
 #  else
   unsigned flags = ProtectionSettingToFlags(protection);
   void* p = MozTaggedAnonymousMmap(addr, bytes, flags,
@@ -602,6 +605,8 @@ static void DecommitPages(void* addr, size_t bytes) {
     ret = madvise(addr, bytes, MADV_FREE_REUSABLE);
   } while (ret != 0 && errno == EAGAIN);
   MOZ_RELEASE_ASSERT(ret == 0);
+#  elif defined(XP_AIX)
+  MOZ_RELEASE_ASSERT(mprotect(addr, bytes, PROT_NONE) == 0);
 #  else
   // Use mmap with MAP_FIXED and PROT_NONE. Inspired by jemalloc's
   // pages_decommit.

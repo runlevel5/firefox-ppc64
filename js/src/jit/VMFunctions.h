@@ -460,6 +460,12 @@ JSObject* CreateGenerator(JSContext* cx, HandleFunction, HandleScript,
 [[nodiscard]] bool GlobalDeclInstantiationFromIon(JSContext* cx,
                                                   HandleScript script,
                                                   const jsbytecode* pc);
+// Small aggregates such as GCThingIndex are left-justified in a GPR on AIX, so
+// JIT code passes the raw index instead.
+[[nodiscard]] bool GlobalOrEvalDeclInstantiationFromJit(JSContext* cx,
+                                                        HandleObject envChain,
+                                                        HandleScript script,
+                                                        uint32_t lastFun);
 [[nodiscard]] bool InitFunctionEnvironmentObjects(JSContext* cx,
                                                   BaselineFrame* frame);
 
@@ -595,7 +601,7 @@ bool SetPropertyMegamorphic(JSContext* cx, HandleObject obj, HandleId id,
 
 JSString* TypeOfNameObject(JSObject* obj, JSRuntime* rt);
 
-bool TypeOfEqObject(JSObject* obj, TypeofEqOperand operand);
+bool TypeOfEqObject(JSObject* obj, uint32_t rawOperand);
 
 bool GetPrototypeOf(JSContext* cx, HandleObject target,
                     MutableHandleValue rval);

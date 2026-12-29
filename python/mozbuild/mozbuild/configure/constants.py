@@ -32,6 +32,7 @@ class CompilerType(EnumString):
 
 class OS(EnumString):
     POSSIBLE_VALUES = (
+        "AIX",
         "Android",
         "DragonFly",
         "FreeBSD",
@@ -48,6 +49,7 @@ class OS(EnumString):
 
 class Kernel(EnumString):
     POSSIBLE_VALUES = (
+        "AIX",
         "Darwin",
         "DragonFly",
         "FreeBSD",
@@ -137,6 +139,7 @@ CPU_preprocessor_checks = OrderedDict((
 assert sorted(CPU_preprocessor_checks.keys()) == sorted(CPU.POSSIBLE_VALUES)
 
 kernel_preprocessor_checks = {
+    "AIX": "_AIX",
     "Darwin": "__APPLE__",
     "DragonFly": "__DragonFly__",
     "FreeBSD": "__FreeBSD__",

@@ -201,7 +201,7 @@ bool BytecodeAnalysis::init(TempAllocator& alloc) {
     stackDepth += ndefs;
 
     // If stack depth exceeds max allowed by analysis, fail fast.
-    MOZ_ASSERT(stackDepth <= BytecodeInfo::MAX_STACK_DEPTH);
+    MOZ_ASSERT(stackDepth <= BytecodeInfo::MaxStackDepth);
 
     switch (op) {
       case JSOp::TableSwitch: {

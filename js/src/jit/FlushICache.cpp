@@ -115,6 +115,10 @@ bool CanFlushExecutionContextForAllThreads() {
   MOZ_ASSERT(state != MemBarrierAvailable::Unset);
   return state == MemBarrierAvailable::Yes;
 
+#  elif defined(JS_CODEGEN_PPC64) && !defined(JS_SIMULATOR_PPC64)
+  // FlushICache is a user-space sequence here, and its isync synchronizes
+  // only the calling processor.
+  return false;
 #  else
   // On other platforms, we assume that the syscall for flushing the icache
   // will flush the execution context for other cores.

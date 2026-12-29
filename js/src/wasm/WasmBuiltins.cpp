@@ -1381,7 +1381,13 @@ static T NearbyInt(T value) {
   if (std::isnan(value)) {
     return value + value;
   }
+#if defined(XP_AIX)
+  // AIX's nearbyint loses the sign of zero results, e.g. for -0 and -0.4.
+  // rint rounds the same way and keeps the sign.
+  return std::rint(value);
+#else
   return std::nearbyint(value);
+#endif
 }
 
 // Stack alignment on x86 Windows is 4 byte. Align to 16 bytes when calling

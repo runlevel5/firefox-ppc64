@@ -1,4 +1,4 @@
-// |jit-test| test-also=--setpref=wasm_lazy_tiering --setpref=wasm_lazy_tiering_synchronous; skip-if: wasmCompileMode() != "baseline+ion" || !getPrefValue("wasm_lazy_tiering") || helperThreadCount() === 0
+// |jit-test| test-also=--setpref=wasm_lazy_tiering --setpref=wasm_lazy_tiering_synchronous; skip-if: wasmCompileMode() != "baseline+ion" || !wasmLazyTieringEnabled() || helperThreadCount() === 0
 
 // Tests the inliner on a recursive function, in particular to establish that
 // the inlining heuristics have some way to stop the compiler looping

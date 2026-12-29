@@ -30,11 +30,53 @@ inline double NumberDiv(double a, double b) {
   return a / b;
 }
 
+#if defined(XP_AIX)
+// AIX libm's fmod is slow when the quotient is large and inexact when |a| is
+// subnormal and |b| is huge, so compute the remainder on the integer
+// significands instead. Both operands must be finite and |b| non-zero.
+inline double ExactFmod(double a, double b) {
+  constexpr uint64_t SignBit = uint64_t(1) << 63;
+  constexpr uint64_t ImplicitBit = uint64_t(1) << 52;
+  uint64_t ua = mozilla::BitwiseCast<uint64_t>(a) & ~SignBit;
+  uint64_t ub = mozilla::BitwiseCast<uint64_t>(b) & ~SignBit;
+  if (ua < ub) {
+    return a;
+  }
+  int ea = int(ua >> 52);
+  int eb = int(ub >> 52);
+  uint64_t ma = ua & (ImplicitBit - 1);
+  uint64_t mb = ub & (ImplicitBit - 1);
+  if (ea) {
+    ma |= ImplicitBit;
+  } else {
+    ea = 1;
+  }
+  if (eb) {
+    mb |= ImplicitBit;
+  } else {
+    eb = 1;
+  }
+  uint64_t r = ma % mb;
+  for (int d = ea - eb; d > 0 && r; d -= 11) {
+    r = (r << (d < 11 ? d : 11)) % mb;
+  }
+  int e = eb - 1075;
+  uint64_t scaleBits = e >= -1022 ? uint64_t(e + 1023) << 52
+                                  : uint64_t(1) << (e + 1074);
+  return std::copysign(double(r) * mozilla::BitwiseCast<double>(scaleBits), a);
+}
+#endif
+
 inline double NumberMod(double a, double b) {
   AutoUnsafeCallWithABI unsafe;
   if (b == 0) {
     return JS::GenericNaN();
   }
+#if defined(XP_AIX)
+  if (std::isfinite(a) && !std::isnan(b)) {
+    return std::isinf(b) ? a : ExactFmod(a, b);
+  }
+#endif
   double r = fmod(a, b);
 #if defined(XP_WIN)
   // Some versions of Windows (Win 10 v1803, v1809) miscompute the sign of zero

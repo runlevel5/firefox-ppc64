@@ -15,7 +15,7 @@ namespace jit {
 // Basic information about bytecodes in the script.  Used to help baseline
 // compilation.
 struct BytecodeInfo {
-  static const uint16_t MAX_STACK_DEPTH = 0xffffU;
+  static const uint16_t MaxStackDepth = 0xffffU;
   uint16_t stackDepth;
   bool initialized : 1;
   bool jumpTarget : 1;
@@ -31,7 +31,7 @@ struct BytecodeInfo {
   bool hasResumeOffset : 1;
 
   void init(unsigned depth) {
-    MOZ_ASSERT(depth <= MAX_STACK_DEPTH);
+    MOZ_ASSERT(depth <= MaxStackDepth);
     MOZ_ASSERT_IF(initialized, stackDepth == depth);
     initialized = true;
     stackDepth = depth;

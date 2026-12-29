@@ -42,6 +42,10 @@
 #    include <sys/types.h>
 #  endif  // !defined(__wasi__)
 
+#  ifdef XP_AIX
+#    include <pthread.h>
+#  endif
+
 #endif  // !XP_WIN
 
 #if defined(XP_WIN) && !defined(MOZ_MEMORY)
@@ -79,6 +83,32 @@ static bool decommitEnabled = false;
 
 /* Whether DisableDecommit() has been called. */
 static bool disableDecommitRequested = false;
+
+#ifdef XP_AIX
+// Whether MAP_FIXED replaces existing mappings (XPG_SUS_ENV=ON).
+static bool aixFixedReplaces = false;
+static pthread_mutex_t aixFixedMapLock = PTHREAD_MUTEX_INITIALIZER;
+
+static bool AixRangeIsUnmapped(void* addr, size_t length) {
+  for (size_t offset = 0; offset < length; offset += pageSize) {
+    if (msync(static_cast<uint8_t*>(addr) + offset, pageSize, MS_ASYNC) == 0 ||
+        errno != ENOMEM) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool DetectAixFixedReplaces() {
+  void* page = mmap(nullptr, pageSize, PROT_READ | PROT_WRITE,
+                    MAP_PRIVATE | MAP_ANON, -1, 0);
+  MOZ_RELEASE_ASSERT(page != MAP_FAILED);
+  void* again = mmap(page, pageSize, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+  MOZ_RELEASE_ASSERT(munmap(page, pageSize) == 0);
+  return again == page;
+}
+#endif
 
 /*
  * System allocation functions may hand out regions of memory in increasing or
@@ -252,6 +282,24 @@ static inline void* MapInternal(void* desired, size_t length) {
   }
 #else
   int flags = MAP_PRIVATE | MAP_ANON;
+#  if defined(XP_AIX)
+  // AIX ignores address hints, so MAP_FIXED is the only way to place a
+  // mapping. It normally fails rather than replacing an existing mapping, but
+  // with XPG_SUS_ENV=ON it replaces like POSIX, so check the range first.
+  if (desired) {
+    flags |= MAP_FIXED;
+    if (aixFixedReplaces) {
+      pthread_mutex_lock(&aixFixedMapLock);
+      region = AixRangeIsUnmapped(desired, length)
+                   ? MozTaggedAnonymousMmap(desired, length,
+                                            int(PageAccess::ReadWrite), flags,
+                                            -1, 0, "js-gc-heap")
+                   : MAP_FAILED;
+      pthread_mutex_unlock(&aixFixedMapLock);
+      return region == MAP_FAILED ? nullptr : region;
+    }
+  }
+#  endif
   region = MozTaggedAnonymousMmap(desired, length, int(PageAccess::ReadWrite),
                                   flags, -1, 0, "js-gc-heap");
   if (region == MAP_FAILED) {
@@ -438,6 +486,10 @@ void InitMemorySubsystem() {
     // compile time constant and has not been disabled.
     decommitEnabled = pageSize == PageSize && !disableDecommitRequested;
 
+#ifdef XP_AIX
+    aixFixedReplaces = DetectAixFixedReplaces();
+#endif
+
 #ifdef JS_64BIT
 #  ifdef XP_WIN
     minValidAddress = size_t(sysinfo.lpMinimumApplicationAddress);
@@ -604,6 +656,11 @@ void* MapAlignedPages(size_t length, size_t alignment,
   }
 #  endif
 
+#  if defined(XP_AIX)
+  // Unhinted mappings land above the 47-bit range a JS::Value can box.
+  return nullptr;
+#  endif
+
   // Try to allocate the region.
   void* region = MapMemory(length);
   if (!region) {
@@ -744,7 +801,12 @@ static void* MapAlignedPagesRandom(size_t length, size_t alignment) {
     UnmapInternal(region, length);
   }
 
-  if (numAddressBits < 48) {
+#  if defined(XP_AIX)
+  const bool useSlowFallback = false;
+#  else
+  const bool useSlowFallback = numAddressBits < 48;
+#  endif
+  if (useSlowFallback) {
     // Try the reliable fallback of overallocating.
     // Note: This will not respect the address space split.
     region = MapAlignedPagesSlow(length, alignment);
@@ -1006,7 +1068,7 @@ bool MarkPagesUnusedSoft(void* region, size_t length) {
     // work around a kernel bug on macOS Tahoe. We should change this back once
     // that bug is fixed. See bug 2015359.
     status = madvise(region, length, MADV_FREE);
-#  elif defined(XP_SOLARIS)
+#  elif defined(XP_SOLARIS) || defined(XP_AIX)
     status = posix_madvise(region, length, POSIX_MADV_DONTNEED);
 #  else
     status = madvise(region, length, MADV_DONTNEED);
@@ -1159,6 +1221,24 @@ void* AllocateMappedContent(int fd, size_t offset, size_t length,
     return nullptr;
   }
 
+#    if defined(XP_AIX)
+  // AIX's MAP_FIXED cannot replace the region without racing with other
+  // threads, so copy the file into it. The mapping is private either way.
+  uint8_t* map = static_cast<uint8_t*>(region);
+  for (size_t done = 0; done < alignedLength;) {
+    ssize_t n = pread(fd, map + done, alignedLength - done,
+                      off_t(alignedOffset + done));
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      UnmapInternal(region, mappedLength);
+      RecordMemoryFree(mappedLength);
+      return nullptr;
+    }
+    done += size_t(n);
+  }
+#    else
   // Calling mmap with MAP_FIXED will replace the previous mapping, allowing
   // us to reuse the region we obtained without racing with other threads.
   uint8_t* map =
@@ -1169,6 +1249,7 @@ void* AllocateMappedContent(int fd, size_t offset, size_t length,
     RecordMemoryFree(mappedLength);
     return nullptr;
   }
+#    endif
 #  endif
 
 #  ifdef DEBUG

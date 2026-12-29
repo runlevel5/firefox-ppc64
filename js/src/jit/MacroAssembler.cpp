@@ -5248,7 +5248,7 @@ void MacroAssembler::callWithABINoProfiler(void* fun, ABIType result,
   }
 #endif
 
-#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   // ELFv1: |fun| is a C function pointer, i.e. the address of a 24-byte
   // descriptor, not a code entry. Route through the PPC64 descriptor dance
   // rather than jumping to the descriptor as code (which call(ImmPtr) would do).
@@ -7025,6 +7025,12 @@ void MacroAssembler::wasmCallRef(const wasm::CallSiteDesc& desc,
   size_t instanceSlotOffset = FunctionExtended::offsetOfExtendedSlot(
       FunctionExtended::WASM_INSTANCE_SLOT);
   static_assert(FunctionExtended::WASM_INSTANCE_SLOT < wasm::NullPtrGuardSize);
+  if (!wasm::SignalNullChecks) {
+    Label nonNull;
+    branchTestPtr(Assembler::NonZero, calleeFnObj, calleeFnObj, &nonNull);
+    wasmTrap(wasm::Trap::NullPointerDereference, desc.toTrapSiteDesc());
+    bind(&nonNull);
+  }
   FaultingCodeOffset fco =
       loadPtr(Address(calleeFnObj, instanceSlotOffset), newInstanceTemp);
   append(wasm::Trap::NullPointerDereference, wasm::TrapMachineInsnForLoadWord(),
@@ -7090,6 +7096,12 @@ void MacroAssembler::wasmReturnCallRef(
   size_t instanceSlotOffset = FunctionExtended::offsetOfExtendedSlot(
       FunctionExtended::WASM_INSTANCE_SLOT);
   static_assert(FunctionExtended::WASM_INSTANCE_SLOT < wasm::NullPtrGuardSize);
+  if (!wasm::SignalNullChecks) {
+    Label nonNull;
+    branchTestPtr(Assembler::NonZero, calleeFnObj, calleeFnObj, &nonNull);
+    wasmTrap(wasm::Trap::NullPointerDereference, desc.toTrapSiteDesc());
+    bind(&nonNull);
+  }
   FaultingCodeOffset fco =
       loadPtr(Address(calleeFnObj, instanceSlotOffset), newInstanceTemp);
   append(wasm::Trap::NullPointerDereference, wasm::TrapMachineInsnForLoadWord(),
@@ -8575,6 +8587,12 @@ void MacroAssembler::loadWasmPinnedRegsFromInstance(
 #ifdef WASM_HAS_HEAPREG
   static_assert(wasm::Instance::offsetOfMemory0Base() < 4096,
                 "We count only on the low page being inaccessible");
+  if (trapSiteDesc && !wasm::SignalNullChecks) {
+    Label nonNull;
+    branchTestPtr(Assembler::NonZero, InstanceReg, InstanceReg, &nonNull);
+    wasmTrap(wasm::Trap::IndirectCallToNull, *trapSiteDesc);
+    bind(&nonNull);
+  }
   FaultingCodeOffset fco = loadPtr(
       Address(InstanceReg, wasm::Instance::offsetOfMemory0Base()), HeapReg);
   if (trapSiteDesc) {

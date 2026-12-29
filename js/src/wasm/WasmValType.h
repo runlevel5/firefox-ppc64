@@ -94,6 +94,11 @@ union PackedTypeCode {
     static_assert(sizeof(int64_t) == sizeof(uintptr_t));
     MOZ_ASSERT((tydef >> TypeDefBits) == 0);
 #endif
+#if defined(_AIX)
+    // AIX gives out addresses above 48 bits, though not from the heap these
+    // are allocated in.
+    MOZ_RELEASE_ASSERT((tydef >> TypeDefBits) == 0);
+#endif
     return PackedTypeCode{isNullable, PackedRepr(tc), tydef};
   }
 

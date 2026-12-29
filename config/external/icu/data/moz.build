@@ -25,9 +25,14 @@ data_dir = {
 endianness = CONFIG["TARGET_ENDIANNESS"] or "little"
 DEFINES["ICU_DATA_FILE"] = '"%s/%s"' % (data_dir[endianness], data_file[endianness])
 DEFINES["ICU_DATA_SYMBOL"] = "%sicudt%s_dat" % (prefix, CONFIG["MOZ_ICU_VERSION"])
-SOURCES += [
-    "!icu_data_hashed.S",
-]
+if CONFIG["OS_ARCH"] == "AIX":
+    SOURCES += [
+        "icu_data.c",
+    ]
+else:
+    SOURCES += [
+        "!icu_data_hashed.S",
+    ]
 
 GeneratedFile(
     "icu_data_hashed.S",

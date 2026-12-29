@@ -257,6 +257,14 @@ static const size_t GuardSize = StandardPageSizeBytes;
 // for a structure fields operations.
 static const size_t NullPtrGuardSize = 4096;
 
+// Whether a load from [0, NullPtrGuardSize) faults, so that null checks can be
+// folded into memory accesses. AIX maps the low pages readable.
+#if defined(_AIX)
+static constexpr bool SignalNullChecks = false;
+#else
+static constexpr bool SignalNullChecks = true;
+#endif
+
 // Check if a range of wasm memory is within bounds, specified as byte offset
 // and length (using 32-bit indices). Omits one check by converting from
 // uint32_t to uint64_t, at which point overflow cannot occur.

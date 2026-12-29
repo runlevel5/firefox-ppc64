@@ -2688,7 +2688,7 @@ bool wasm::GenerateBuiltinThunk(MacroAssembler& masm, ABIFunctionType abiType,
   // Call into the native builtin function
   masm.assertStackAlignment(ABIStackAlignment);
   MoveSPForJitABI(masm);
-#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   // ELFv1: funcPtr is a C function pointer, i.e. a {entry,toc,env} descriptor,
   // not a raw code entry. call(ImmPtr) would branch straight into the
   // descriptor's data; dereference it like the callWithABI sites do.

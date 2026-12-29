@@ -1598,7 +1598,8 @@ void WasmArrayRawBuffer::discard(size_t byteOffset, size_t byteLen) {
   if (!VirtualAlloc(addr, byteLen, MEM_COMMIT, PAGE_READWRITE)) {
     MOZ_CRASH("wasm discard: decommitted memory but failed to recommit");
   };
-#elif defined(__wasi__)
+#elif defined(__wasi__) || defined(_AIX)
+  // (On AIX a MAP_FIXED mapping does not replace an existing one.)
   memset(addr, 0, byteLen);
 #else  // !XP_WIN
   void* data = MozTaggedAnonymousMmap(addr, byteLen, PROT_READ | PROT_WRITE,

@@ -4331,8 +4331,8 @@ bool BaselineCodeGen<Handler>::emit_GlobalOrEvalDeclInstantiation() {
   masm.loadPtr(frame.addressOfEnvironmentChain(), R0.scratchReg());
   pushArg(R0.scratchReg());
 
-  using Fn = bool (*)(JSContext*, HandleObject, HandleScript, GCThingIndex);
-  return callVM<Fn, js::GlobalOrEvalDeclInstantiation>();
+  using Fn = bool (*)(JSContext*, HandleObject, HandleScript, uint32_t);
+  return callVM<Fn, js::jit::GlobalOrEvalDeclInstantiationFromJit>();
 }
 
 template <typename Handler>

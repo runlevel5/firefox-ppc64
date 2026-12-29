@@ -118,7 +118,7 @@ static void ReleaseRegion(void* aRegion, uintptr_t aSize) {
 }
 
 static bool ProbeRegion(uintptr_t aRegion, uintptr_t aSize) {
-#  ifdef XP_SOLARIS
+#  if defined(XP_SOLARIS) || defined(XP_AIX)
   if (posix_madvise(reinterpret_cast<void*>(aRegion), aSize,
                     POSIX_MADV_NORMAL)) {
 #  else

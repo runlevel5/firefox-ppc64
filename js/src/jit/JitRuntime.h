@@ -139,7 +139,7 @@ class JitRuntime {
   // Trampoline for entering JIT code.
   WriteOnceData<uint32_t> enterJITOffset_{0};
 
-#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   // ELFv1 function descriptor for this runtime's enterJIT trampoline; see
   // enterJit().
   struct alignas(8) EnterJitDescriptor {
@@ -397,7 +397,7 @@ class JitRuntime {
   }
 
   EnterJitCode enterJit() const {
-#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
     // PPC64 ELFv1: a function pointer is a 24-byte descriptor
     // {entry, toc, env}, not a raw entry. GCC compiles every
     // function-pointer call as `ld r12, 0(p); ld r2, 8(p); mtctr r12;

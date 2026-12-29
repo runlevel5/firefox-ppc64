@@ -587,7 +587,7 @@ void MacroAssembler::call(ImmPtr target) {
 
 CodeOffset MacroAssembler::call(wasm::SymbolicAddress target) {
   movePtr(target, CallReg);
-#if defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   // ELFv1: a non-thunked SymbolicAddress (a C function) resolves to a
   // {entry,toc,env} function descriptor, not a raw code entry, so it must be
   // dereferenced like the callWithABI sites do. Thunked symbols are patched
@@ -600,7 +600,7 @@ CodeOffset MacroAssembler::call(wasm::SymbolicAddress target) {
   return call(CallReg);
 }
 
-#if defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
 CodeOffset MacroAssemblerPPC64Compat::callABIDescriptorELFv1(
     Register descriptor, bool argsOnStack) {
   if (argsOnStack) {
@@ -652,7 +652,7 @@ CodeOffset MacroAssemblerPPC64Compat::callABIDescriptorELFv1(
 // dereferences.)
 CodeOffset MacroAssemblerPPC64Compat::callWasmSymbolic(wasm::SymbolicAddress imm) {
   asMasm().movePtr(imm, CallReg);
-#if defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   if (wasm::NeedsBuiltinThunk(imm)) {
     return asMasm().call(CallReg);
   }
@@ -669,7 +669,7 @@ void MacroAssembler::callWithABINoProfiler(const Address& fun, ABIType result) {
 
   uint32_t stackAdjust;
   callWithABIPre(&stackAdjust);
-#if defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   callABIDescriptorELFv1(scratch, abiArgs_.hasSystemStackArgs());
 #else
   call(scratch);
@@ -1376,7 +1376,7 @@ void MacroAssembler::callWithABINoProfiler(Register fun, ABIType result) {
 
   uint32_t stackAdjust;
   callWithABIPre(&stackAdjust);
-#if defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   callABIDescriptorELFv1(scratch, abiArgs_.hasSystemStackArgs());
 #else
   call(scratch);

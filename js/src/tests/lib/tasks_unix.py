@@ -7,6 +7,7 @@ import os
 import select
 import signal
 import sys
+import time
 from collections import deque
 from datetime import datetime, timedelta
 
@@ -48,7 +49,12 @@ def spawn_test(test, prefix, tempdir, passthrough, run_skipped, show_cmd):
         (os.POSIX_SPAWN_DUP2, wout, 1),
         (os.POSIX_SPAWN_DUP2, werr, 2),
     ]
-    pid = os.posix_spawnp(cmd[0], cmd, os.environ, file_actions=file_actions)
+    try:
+        pid = os.posix_spawnp(cmd[0], cmd, os.environ, file_actions=file_actions)
+    except OSError:
+        for fd in (rout, wout, rerr, werr):
+            os.close(fd)
+        raise
 
     os.close(wout)
     os.close(werr)
@@ -301,33 +307,9 @@ def run_all_tests(tests, prefix, tempdir, pb, options):
     # The set of currently running tests.
     tasks = []
 
-    for action, test in scheduler(tests, options.worker_count):
-        if action == "spawn":
-            if not test.enable and not options.run_skipped:
-                task = None
-                yield NullTestOutput(test)
-                continue
-
-            task = spawn_test(
-                test,
-                prefix,
-                tempdir,
-                options.passthrough,
-                options.run_skipped,
-                options.show_cmd,
-            )
-            if task:
-                tasks.append(task)
-                if test.heavy:
-                    num_heavy_tasks += 1
-                num_tasks += 1
-            else:
-                yield NullTestOutput(test)
-            continue
-
-        assert action.startswith("wait-")
-        wait_until_down_to = 0 if action == "wait-all" else num_tasks - 1
-        while num_tasks > wait_until_down_to:
+    def wait_until_down_to(target):
+        nonlocal tasks, num_tasks, num_heavy_tasks
+        while num_tasks > target:
             timeout = get_max_wait(tasks, options.timeout)
             read_input(tasks, timeout)
 
@@ -344,3 +326,45 @@ def run_all_tests(tests, prefix, tempdir, pb, options):
             # the test harness is at least not frozen.
             if len(finished) == 0:
                 pb.poke()
+
+    for action, test in scheduler(tests, options.worker_count):
+        if action == "spawn":
+            if not test.enable and not options.run_skipped:
+                task = None
+                yield NullTestOutput(test)
+                continue
+
+            # Spawning can fail transiently with ENOMEM or EAGAIN while
+            # memory-hungry tests run (seen on AIX). Keep servicing the running
+            # tasks until one exits, then retry.
+            attempts = 0
+            while True:
+                try:
+                    task = spawn_test(
+                        test,
+                        prefix,
+                        tempdir,
+                        options.passthrough,
+                        options.run_skipped,
+                        options.show_cmd,
+                    )
+                    break
+                except OSError as e:
+                    attempts += 1
+                    if e.errno not in (errno.ENOMEM, errno.EAGAIN) or attempts == 10:
+                        raise
+                    if tasks:
+                        yield from wait_until_down_to(num_tasks - 1)
+                    else:
+                        time.sleep(attempts)
+            if task:
+                tasks.append(task)
+                if test.heavy:
+                    num_heavy_tasks += 1
+                num_tasks += 1
+            else:
+                yield NullTestOutput(test)
+            continue
+
+        assert action.startswith("wait-")
+        yield from wait_until_down_to(0 if action == "wait-all" else num_tasks - 1)

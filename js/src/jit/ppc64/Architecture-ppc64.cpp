@@ -6,7 +6,10 @@
 
 #include "jit/ppc64/Architecture-ppc64.h"
 
-#ifndef JS_SIMULATOR
+#if defined(JS_SIMULATOR)
+#elif defined(_AIX)
+#  include <sys/systemcfg.h>
+#else
 #  include <sys/auxv.h>
 #endif
 
@@ -117,7 +120,17 @@ void PPC64Flags::Init() {
   if (sCPUFlagsComputed) {
     return;
   }
-#ifndef JS_SIMULATOR
+#if !defined(JS_SIMULATOR) && defined(_AIX)
+  sVSXDetected = __power_vsx() && __power_8_andup();
+  sPOWER9Detected = __power_9_andup();
+#  ifdef __power_10_andup
+  sPOWER10Detected = __power_10_andup();
+#  endif
+  size_t dcache = _system_configuration.dcache_line;
+  size_t icache = _system_configuration.icache_line;
+  sDCacheLineSize = dcache ? dcache : 32;
+  sICacheLineSize = icache ? icache : 32;
+#elif !defined(JS_SIMULATOR)
   unsigned long hwcap = getauxval(AT_HWCAP);
   unsigned long hwcap2 = getauxval(AT_HWCAP2);
   // PPC_FEATURE_HAS_VSX = 0x00000080 (ISA 2.06+) and PPC_FEATURE2_ARCH_2_07 =
@@ -127,6 +140,12 @@ void PPC64Flags::Init() {
   sPOWER9Detected = (hwcap2 & 0x00800000) != 0;
   // PPC_FEATURE2_ARCH_3_1 = 0x00040000 (ISA 3.1 / POWER10)
   sPOWER10Detected = (hwcap2 & 0x00040000) != 0;
+
+  size_t dcache = getauxval(AT_DCACHEBSIZE);
+  size_t icache = getauxval(AT_ICACHEBSIZE);
+  sDCacheLineSize = dcache ? dcache : 32;
+  sICacheLineSize = icache ? icache : 32;
+#endif
   // Allow forcing POWER8 mode for testing: MOZ_PPC64_FORCE_POWER8=1.
   // P10 implies P9; downgrade clears both.
   const char* forceP8 = getenv("MOZ_PPC64_FORCE_POWER8");
@@ -134,12 +153,6 @@ void PPC64Flags::Init() {
     sPOWER9Detected = false;
     sPOWER10Detected = false;
   }
-
-  size_t dcache = getauxval(AT_DCACHEBSIZE);
-  size_t icache = getauxval(AT_ICACHEBSIZE);
-  sDCacheLineSize = dcache ? dcache : 32;
-  sICacheLineSize = icache ? icache : 32;
-#endif
   // FORCE_POWER9/10 opt into the corresponding ISA fast paths. Useful under
   // the simulator; on real silicon below the gated level they are foot-guns
   // because the CPU will trap on undefined ops. Outside the JS_SIMULATOR

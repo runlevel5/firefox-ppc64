@@ -15,6 +15,7 @@
 #include "vm/ArgumentsObject.h"
 #include "vm/DateObject.h"
 #include "vm/TypedArrayObject.h"
+#include "wasm/WasmMemory.h"
 
 #include "gc/ObjectKind-inl.h"
 
@@ -3911,6 +3912,7 @@ class WasmStructMemoryView : public MDefinitionVisitorDefaultNoop {
   void visitWasmStoreField(MWasmStoreField* ins);
   void visitWasmStoreFieldRef(MWasmStoreFieldRef* ins);
   void visitWasmLoadField(MWasmLoadField* ins);
+  void visitWasmRefAsNonNull(MWasmRefAsNonNull* ins);
   void visitWasmPostWriteBarrierWholeCell(MWasmPostWriteBarrierWholeCell* ins);
 };
 
@@ -3972,6 +3974,15 @@ void WasmStructMemoryView::visitPhi(MPhi* ins) {
 // We need to define this method for the pass to work,
 // but we don't have resume points in wasm.
 void WasmStructMemoryView::visitResumePoint(MResumePoint* rp) {}
+
+void WasmStructMemoryView::visitWasmRefAsNonNull(MWasmRefAsNonNull* ins) {
+  // A freshly allocated struct is never null.
+  if (ins->ref() != struct_) {
+    return;
+  }
+  ins->replaceAllUsesWith(struct_);
+  ins->block()->discard(ins);
+}
 
 void WasmStructMemoryView::visitWasmStoreField(MWasmStoreField* ins) {
   // Skip stores made on other structs.
@@ -4248,6 +4259,16 @@ static bool IsWasmStructEscaped(MDefinition* ins, MInstruction* newStruct) {
       }
 
       case MDefinition::Opcode::WasmPostWriteBarrierWholeCell: {
+        break;
+      }
+
+      // With explicit null checks, a null check on the struct is not an
+      // escape if its uses are not.
+      case MDefinition::Opcode::WasmRefAsNonNull: {
+        if (wasm::SignalNullChecks || IsWasmStructEscaped(def, newStruct)) {
+          JitSpewDef(JitSpew_Escape, "is indirectly escaped by\n", def);
+          return true;
+        }
         break;
       }
 

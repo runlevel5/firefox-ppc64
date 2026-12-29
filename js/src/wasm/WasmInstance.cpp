@@ -4183,7 +4183,7 @@ bool Instance::callExport(JSContext* cx, uint32_t funcIndex,
     JitActivation activation(cx);
 
     // Call the per-exported-function trampoline created by GenerateEntry.
-#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
     // PPC64 ELFv1: interpEntry is a raw JIT entry, not a function descriptor.
     // See MakeELFv1Call.
     js::jit::ELFv1FunctionDescriptor desc;

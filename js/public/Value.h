@@ -312,9 +312,14 @@ static_assert(
     "ValueObjectOrNullBit must be consistent with object and null tags");
 
 constexpr uint64_t IsValidUserModePointer(uint64_t bits) {
+#  if defined(_AIX)
+  // AIX places mmap regions and stacks at up to 60-bit addresses.
+  return (bits & 0xF000'0000'0000'0000) == 0;
+#  else
   // All 64-bit platforms that we support actually have a 48-bit address space
   // for user-mode pointers, with the top 16 bits all set to zero.
   return (bits & 0xFFFF'0000'0000'0000) == 0;
+#  endif
 }
 
 #endif /* JS_PUNBOX64 */

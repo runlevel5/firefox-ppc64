@@ -242,7 +242,7 @@ static void* ReserveRegion(uintptr_t aRequest, bool aAccessible) {
 static void ReleaseRegion(void* aPage) { munmap(aPage, PageSize()); }
 
 static bool ProbeRegion(uintptr_t aPage) {
-#  ifdef XP_SOLARIS
+#  if defined(XP_SOLARIS) || defined(XP_AIX)
   return !!posix_madvise(reinterpret_cast<void*>(aPage), PageSize(),
                          POSIX_MADV_NORMAL);
 #  else

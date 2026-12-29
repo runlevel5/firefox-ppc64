@@ -509,6 +509,13 @@ double js::ecmaPow(double x, double y) {
       return 1.0 / std::sqrt(x);
     }
   }
+#if defined(XP_AIX)
+  // AIX libm returns NaN for pow(-Infinity, y) when y isn't an integer.
+  if (x == mozilla::NegativeInfinity<double>() && !std::isnan(y) &&
+      (std::trunc(y) != y || std::isinf(y))) {
+    return y > 0 ? mozilla::PositiveInfinity<double>() : 0.0;
+  }
+#endif
   return std::pow(x, y);
 }
 

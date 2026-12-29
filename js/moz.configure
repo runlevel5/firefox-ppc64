@@ -1534,6 +1534,30 @@ with only_when(compile_environment & depends(target.os)(lambda os: os != "WINNT"
 
     set_define("HAVE__UNWIND_BACKTRACE", True, when=have_unwind)
 
+
+@depends(jit_codegen.ppc64)
+def ppc64_codegen(ppc64):
+    return bool(ppc64)
+
+
+ppc64_elfv1 = try_compile(
+    body="#if !defined(_CALL_ELF) || _CALL_ELF != 1\n#error not ELFv1\n#endif",
+    check_msg="for the PPC64 ELFv1 ABI",
+    when=compile_environment
+    & ppc64_codegen
+    & ~depends(target.kernel)(lambda k: k == "AIX"),
+)
+
+
+# C function pointers on AIX and ELFv1 point at {entry, toc, env} descriptors.
+@depends(target, ppc64_elfv1, when=compile_environment & ppc64_codegen)
+def ppc64_func_descriptors(target, elfv1):
+    if target.kernel == "AIX" or elfv1:
+        return True
+
+
+set_define("JS_PPC64_FUNC_DESCRIPTORS", ppc64_func_descriptors)
+
 with only_when(compile_environment):
     set_define("HAVE__GETC_NOLOCK", check_symbol("_getc_nolock"))
     set_define("HAVE_LOCALECONV", check_symbol("localeconv"))

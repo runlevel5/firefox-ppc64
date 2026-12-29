@@ -55,6 +55,11 @@
 
 #include "math_private.h"
 
+// AIX <sys/m_param.h> defines hz.
+#ifdef hz
+#  undef hz
+#endif
+
 static const double
 one =  1.00000000000000000000e+00, /* 0x3FF00000, 0x00000000 */
 C1  =  4.16666666666666019037e-02, /* 0x3FA55555, 0x5555554C */

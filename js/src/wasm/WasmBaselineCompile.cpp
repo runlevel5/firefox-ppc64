@@ -7694,6 +7694,14 @@ void BaseCompiler::SignalNullCheck::emitNullCheck(BaseCompiler* bc, RegRef rp) {
 }
 
 /* static */
+void BaseCompiler::SignalNullCheck::emitExplicitNullCheckIfNeeded(
+    BaseCompiler* bc, RegRef rp) {
+  if (!SignalNullChecks) {
+    emitNullCheck(bc, rp);
+  }
+}
+
+/* static */
 void BaseCompiler::SignalNullCheck::emitTrapSite(BaseCompiler* bc,
                                                  FaultingCodeOffset fco,
                                                  TrapMachineInsn tmi) {
@@ -8184,6 +8192,7 @@ bool BaseCompiler::emitStructGet(FieldWideningOp wideningOp) {
   FieldAccessPath path = structType.fieldAccessPaths_[fieldIndex];
 
   RegRef object = popRef();
+  SignalNullCheck::emitExplicitNullCheckIfNeeded(this, object);
   if (path.hasOOL()) {
     // The path has two components, of which the first (the IL component) is
     // the offset where the OOL pointer is stored.  Hence `path.ilOffset()`.
@@ -8232,6 +8241,7 @@ bool BaseCompiler::emitStructSet() {
   RegPtr outlineBase = path.hasOOL() ? needPtr() : RegPtr();
   AnyReg value = popAny();
   RegRef object = popRef();
+  SignalNullCheck::emitExplicitNullCheckIfNeeded(this, object);
 
   // Free the barrier reg after we've allocated all registers
   if (fieldType.isRefRepr()) {
@@ -8692,6 +8702,7 @@ bool BaseCompiler::emitArrayGet(FieldWideningOp wideningOp) {
   RegRef rp = popRef();
 
   // Acquire the number of elements
+  SignalNullCheck::emitExplicitNullCheckIfNeeded(this, rp);
   RegI32 numElements = emitGcArrayGetNumElements<SignalNullCheck>(rp);
 
   // Bounds check the index
@@ -8744,6 +8755,7 @@ bool BaseCompiler::emitArraySet() {
   RegRef rp = popRef();
 
   // Acquire the number of elements
+  SignalNullCheck::emitExplicitNullCheckIfNeeded(this, rp);
   RegI32 numElements = emitGcArrayGetNumElements<SignalNullCheck>(rp);
 
   // Bounds check the index
@@ -8787,6 +8799,7 @@ bool BaseCompiler::emitArrayLen() {
   RegRef rp = popRef();
 
   // Acquire the number of elements
+  SignalNullCheck::emitExplicitNullCheckIfNeeded(this, rp);
   RegI32 numElements = emitGcArrayGetNumElements<SignalNullCheck>(rp);
   pushI32(numElements);
 
@@ -8924,6 +8937,7 @@ bool BaseCompiler::emitArrayFill() {
   // 2: instancePtr rp
 
   // Acquire the actual length of the array
+  SignalNullCheck::emitExplicitNullCheckIfNeeded(this, rp);
   RegI32 arrayNumElements = emitGcArrayGetNumElements<SignalNullCheck>(rp);
   // 3: instancePtr rp arrayNumElements
 
@@ -9216,7 +9230,7 @@ bool BaseCompiler::emitRefCast(bool nullable) {
       allocRegistersForBranchIfRefSubtype(destType);
   FaultingCodeOffset fco = masm.branchWasmRefIsSubtype(
       ref, MaybeRefType(sourceType), destType, ool->entry(),
-      /*onSuccess=*/false, /*signalNullChecks=*/true, regs.superSTV,
+      /*onSuccess=*/false, SignalNullChecks, regs.superSTV,
       regs.scratch1, regs.scratch2);
   if (fco.isValid()) {
     masm.append(wasm::Trap::BadCast, wasm::TrapMachineInsnForLoadWord(),

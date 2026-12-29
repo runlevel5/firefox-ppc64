@@ -244,6 +244,11 @@ using namespace js::wasm;
 #      define R32_sig(p) ((p)->uc_mcontext.mc_srr0)
 #      define R36_sig(p) ((p)->uc_mcontext.mc_lr)
 #    endif
+#  elif defined(_AIX)
+#    define R01_sig(p) ((p)->uc_mcontext.jmp_context.gpr[1])
+#    define R31_sig(p) ((p)->uc_mcontext.jmp_context.gpr[31])
+#    define R32_sig(p) ((p)->uc_mcontext.jmp_context.iar)
+#    define R36_sig(p) ((p)->uc_mcontext.jmp_context.lr)
 #  elif defined(XP_DARWIN)
 #    define EIP_sig(p) ((p)->thread.uts.ts32.__eip)
 #    define EBP_sig(p) ((p)->thread.uts.ts32.__ebp)

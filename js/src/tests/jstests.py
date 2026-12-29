@@ -39,7 +39,7 @@ from lib.tests import (
     get_jitflags,
 )
 
-if sys.platform.startswith("linux") or sys.platform.startswith("darwin"):
+if sys.platform.startswith(("linux", "darwin", "aix")):
     from lib.tasks_unix import run_all_tests
 else:
     from lib.tasks_win import run_all_tests

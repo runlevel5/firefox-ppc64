@@ -20905,7 +20905,7 @@ void CodeGenerator::visitWasmRefCastAbstract(LWasmRefCastAbstract* ins) {
   addOutOfLineCode(ool, ins->mir());
   FaultingCodeOffset fco = masm.branchWasmRefIsSubtype(
       ref, mir->ref()->wasmRefType(), mir->destType(), ool->entry(),
-      /*onSuccess=*/false, /*signalNullChecks=*/true, superSTV, scratch1,
+      /*onSuccess=*/false, wasm::SignalNullChecks, superSTV, scratch1,
       scratch2);
   if (fco.isValid()) {
     masm.append(wasm::Trap::BadCast, wasm::TrapMachineInsnForLoadWord(),
@@ -20930,7 +20930,7 @@ void CodeGenerator::visitWasmRefCastConcrete(LWasmRefCastConcrete* ins) {
   addOutOfLineCode(ool, ins->mir());
   FaultingCodeOffset fco = masm.branchWasmRefIsSubtype(
       ref, mir->ref()->wasmRefType(), mir->destType(), ool->entry(),
-      /*onSuccess=*/false, /*signalNullChecks=*/true, superSTV, scratch1,
+      /*onSuccess=*/false, wasm::SignalNullChecks, superSTV, scratch1,
       scratch2);
   if (fco.isValid()) {
     masm.append(wasm::Trap::BadCast, wasm::TrapMachineInsnForLoadWord(),

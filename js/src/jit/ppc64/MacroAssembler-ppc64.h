@@ -149,7 +149,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
 
   bool buildOOLFakeExitFrame(void* fakeReturnAddr);
 
-#if defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
   // ELFv1: call a C function whose ELFv1 descriptor address is in |descriptor|.
   // Allocates a 48-byte linkage area, loads the callee entry/TOC from the
   // descriptor, and restores our TOC afterwards. Used by the callWithABI ABI

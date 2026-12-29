@@ -48,7 +48,7 @@
 
 #endif
 
-#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+#if defined(JS_PPC64_FUNC_DESCRIPTORS)
 namespace js {
 namespace jit {
 
