@@ -2379,8 +2379,9 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
     masm.as_stwcx(newval, r0, scratch);
     masm.ma_b(Assembler::NotEqual, &again);
 
-    masm.memoryBarrierAfter(sync);
+    // The barrier is also needed when the comparison fails.
     masm.bind(&end);
+    masm.memoryBarrierAfter(sync);
     // lwarx zero-extends; sign-extend for 32-bit canonical form.
     masm.as_extsw(output, output);
 
@@ -2436,8 +2437,9 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
     masm.as_stwcx(r0, r0, scratch);
     masm.ma_b(Assembler::NotEqual, &again);
 
-    masm.memoryBarrierAfter(sync);
+    // The barrier is also needed when the comparison fails.
     masm.bind(&end);
+    masm.memoryBarrierAfter(sync);
     masm.as_srw(output, output, offsetTemp);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     if (access && nbytes == 2) {
@@ -2532,9 +2534,9 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
   }
   masm.ma_b(Assembler::NotEqual, &again);
 
-  masm.memoryBarrierAfter(sync);
-
+  // The barrier is also needed when the comparison fails.
   masm.bind(&end);
+  masm.memoryBarrierAfter(sync);
   return fcr;
 }
 
@@ -2593,9 +2595,9 @@ static FaultingCodeRange CompareExchange64(MacroAssembler& masm,
   masm.as_stdcx(replace.reg, r0, scratch);
   masm.ma_b(Assembler::NotEqual, &tryAgain);
 
-  masm.memoryBarrierAfter(sync);
-
+  // The barrier is also needed when the comparison fails.
   masm.bind(&exit);
+  masm.memoryBarrierAfter(sync);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
   if (access) {
     masm.loadPtr(Address(StackPointer, -8), replace.reg);
