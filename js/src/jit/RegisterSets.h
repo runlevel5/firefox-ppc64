@@ -1410,6 +1410,11 @@ inline LiveGeneralRegisterSet SavedNonVolatileRegisters(
 #elif defined(JS_CODEGEN_X64)
   // ScratchReg (rbx) is non-volatile but not allocatable.
   result.add(Register::FromCode(X86Encoding::rbx));
+#elif defined(JS_CODEGEN_PPC64)
+  // Constant pool loads and patched calls use SavedScratchRegister (r16) as
+  // their base, so generated code clobbers it although it is not allocatable
+  // and therefore never part of NonVolatile().
+  result.add(Register::FromCode(Registers::r16));
 #endif
 
   return result;
