@@ -25,9 +25,14 @@ data_dir = {
 endianness = CONFIG["TARGET_ENDIANNESS"] or "little"
 DEFINES["ICU_DATA_FILE"] = '"%s/%s"' % (data_dir[endianness], data_file[endianness])
 DEFINES["ICU_DATA_SYMBOL"] = "%sicudt%s_dat" % (prefix, CONFIG["MOZ_ICU_VERSION"])
-SOURCES += [
-    "!icu_data_hashed.S",
-]
+if CONFIG["OS_ARCH"] == "AIX":
+    SOURCES += [
+        "icu_data.c",
+    ]
+else:
+    SOURCES += [
+        "!icu_data_hashed.S",
+    ]
 
 GeneratedFile(
     "icu_data_hashed.S",
@@ -46,5 +51,8 @@ if CONFIG["OS_ARCH"] == "WINNT" and CONFIG["CC_TYPE"] == "clang-cl":
 
 if CONFIG["TARGET_ENDIANNESS"] == "big":
     GeneratedFile(
-        data_file["big"], script="convert_icudata.py", inputs=[data_file["little"]]
+        data_file["big"],
+        script="convert_icudata.py",
+        inputs=[data_file["little"]],
+        extra_deps=["!/dist/host/bin/icupkg" + CONFIG["HOST_BIN_SUFFIX"]],
     )

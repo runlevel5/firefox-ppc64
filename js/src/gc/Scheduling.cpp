@@ -856,7 +856,7 @@ void MemoryTracker::fixupAfterMovingGC() {
 template <typename Ptr>
 inline MemoryTracker::Key<Ptr>::Key(Ptr* ptr, MemoryUse use)
     : ptr_(uint64_t(ptr)), use_(uint64_t(use)) {
-#  ifdef JS_64BIT
+#  if defined(JS_64BIT) && !defined(XP_AIX)
   static_assert(sizeof(Key) == 8,
                 "MemoryTracker::Key should be packed into 8 bytes");
 #  endif

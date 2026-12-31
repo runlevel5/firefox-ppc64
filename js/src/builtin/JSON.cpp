@@ -1261,9 +1261,9 @@ static bool FastSerializeJSONProperty(JSContext* cx, Handle<Value> v,
     return false;
   }
 
-  constexpr size_t MAX_STACK_DEPTH = 20;
+  constexpr size_t MaxStackDepth = 20;
   Vector<FastStackEntry> stack(cx);
-  if (!stack.reserve(MAX_STACK_DEPTH - 1)) {
+  if (!stack.reserve(MaxStackDepth - 1)) {
     return false;
   }
   // Construct an iterator for the object,
@@ -1332,7 +1332,7 @@ static bool FastSerializeJSONProperty(JSContext* cx, Handle<Value> v,
               return false;
             }
           } else {
-            if (stack.length() >= MAX_STACK_DEPTH - 1) {
+            if (stack.length() >= MaxStackDepth - 1) {
               *whySlow = BailReason::DEEP_RECURSION;
               return true;
             }
@@ -1414,7 +1414,7 @@ static bool FastSerializeJSONProperty(JSContext* cx, Handle<Value> v,
               return false;
             }
           } else {
-            if (stack.length() >= MAX_STACK_DEPTH - 1) {
+            if (stack.length() >= MaxStackDepth - 1) {
               *whySlow = BailReason::DEEP_RECURSION;
               return true;
             }

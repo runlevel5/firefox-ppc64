@@ -15,7 +15,7 @@
 #  if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
 #    include <pthread_np.h>
 #  endif
-#  if defined(SOLARIS) || defined(AIX)
+#  if defined(SOLARIS)
 #    include <ucontext.h>
 #  endif
 #  if defined(ANDROID) && !defined(__aarch64__)
@@ -52,14 +52,19 @@ void* js::GetNativeStackBaseImpl() {
   return static_cast<char*>(st.ss_sp) + st.ss_size;
 }
 
-#elif defined(AIX)
+#elif defined(XP_AIX)
 
 static_assert(JS_STACK_GROWTH_DIRECTION < 0);
 
 void* js::GetNativeStackBaseImpl() {
-  ucontext_t context;
-  getcontext(&context);
-  return static_cast<char*>(context.uc_stack.ss_sp) + context.uc_stack.ss_size;
+  pthread_t thread = pthread_self();
+  struct __pthrdsinfo info;
+  char regs[256];
+  int regsSize = sizeof(regs);
+  int rc = pthread_getthrds_np(&thread, PTHRDSINFO_QUERY_ALL, &info,
+                               sizeof(info), regs, &regsSize);
+  MOZ_RELEASE_ASSERT(rc == 0, "pthread_getthrds_np failed");
+  return reinterpret_cast<void*>(info.__pi_stackend);
 }
 
 #elif defined(XP_LINUX) && !defined(ANDROID) && defined(__GLIBC__)

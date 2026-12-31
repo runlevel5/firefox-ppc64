@@ -1800,6 +1800,9 @@ struct BaseCompiler final {
     static void emitNullCheck(BaseCompiler* bc, RegRef rp);
     static void emitTrapSite(BaseCompiler* bc, FaultingCodeOffset fco,
                              TrapMachineInsn tmi);
+    // Emits an explicit check before the first access where loads from low
+    // addresses do not fault (see wasm::SignalNullChecks).
+    static void emitExplicitNullCheckIfNeeded(BaseCompiler* bc, RegRef rp);
   };
 
   // Load a pointer to the AllocSite for current bytecode offset

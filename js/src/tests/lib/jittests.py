@@ -13,7 +13,7 @@ import traceback
 from collections import namedtuple
 from enum import Enum
 
-if sys.platform.startswith("linux") or sys.platform.startswith("darwin"):
+if sys.platform.startswith(("linux", "darwin", "aix")):
     from .tasks_unix import run_all_tests
 else:
     from .tasks_win import run_all_tests

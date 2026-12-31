@@ -359,6 +359,14 @@ check_and_add_linker_flag("-Wl,-z,noexecstack", when=building_with_gnu_compatibl
 check_and_add_linker_flag("-Wl,-z,text", when=building_with_gnu_compatible_cc)
 check_and_add_linker_flag("-Wl,-z,relro", when=building_with_gnu_compatible_cc)
 check_and_add_linker_flag("-Wl,-z,now", when=building_with_gnu_compatible_cc)
+
+# The AIX TOC is limited to 64KiB with the default small code model.
+# Make malloc(0), calloc(0, n) and realloc(p, 0) return non-null like glibc.
+add_flag("-D_LINUX_SOURCE_COMPAT", c_compiler, when=target_is_aix)
+add_flag("-D_LINUX_SOURCE_COMPAT", cxx_compiler, when=target_is_aix)
+add_flag("-mcmodel=large", c_compiler, when=target_is_aix)
+add_flag("-mcmodel=large", cxx_compiler, when=target_is_aix)
+add_linker_flag("-Wl,-bbigtoc", when=target_is_aix)
 check_and_add_linker_flag("-Wl,-z,nocopyreloc", when=building_with_gnu_compatible_cc)
 
 check_and_add_linker_optimize_flag("-Wl,-dead_strip", when=target_is_darwin)
@@ -454,7 +462,7 @@ def moz_fix_link_paths(target, build_env):
         return []
     if target.kernel == "WINNT":
         return []
-    if target.kernel == "SunOS":
+    if target.kernel in ("SunOS", "AIX"):
         return [f"-L{dist}/bin"]
     if target.os == "WASI":
         return []
@@ -603,6 +611,8 @@ def host_cppflags(base_cppflags, host, compiler):
             flags += ["-D_AMD64_"]
     elif host.kernel == "Darwin":
         flags += ["-DXP_UNIX", "-DXP_MACOSX"]
+    elif host.kernel == "AIX":
+        flags += ["-DXP_UNIX", "-pthread", "-D_LINUX_SOURCE_COMPAT"]
     else:
         flags += ["-DXP_UNIX"]
     if base_cppflags:
@@ -640,6 +650,8 @@ def host_ldflags(env_ldflags, linker_flags, host_linker_ldflags, host, compiler)
             flags += ["-MACHINE:X86"]
         elif host.cpu == "x86_64":
             flags += ["-MACHINE:X64"]
+    if host.kernel == "AIX":
+        flags += ["-pthread"]
     flags += linker_flags.host_ldflags
     return flags
 

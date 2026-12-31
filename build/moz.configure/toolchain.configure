@@ -1682,7 +1682,7 @@ set_config("MOZ_STDCXX_COMPAT", True, when=stdcxx_compat)
 def is_not_winnt_or_sunos(host_or_target):
     @depends(host_or_target)
     def is_not_winnt_or_sunos(host_or_target):
-        if host_or_target.kernel not in ("WINNT", "SunOS"):
+        if host_or_target.kernel not in ("WINNT", "SunOS", "AIX"):
             return True
 
     return is_not_winnt_or_sunos
@@ -2339,6 +2339,53 @@ set_config(
     when=depends(target.cpu)(lambda cpu: cpu.startswith("ppc")),
 )
 
+# The flags above only say how to *ask* for these instruction sets. Whether the
+# build's own baseline already has them is a different question, and the answer
+# depends on the user's CFLAGS (e.g. -mcpu=970 for a PowerMac G5), so probe with
+# those flags rather than with the bare compiler default.
+
+
+@depends("CFLAGS")
+def ppc_baseline_probe_flags(cflags):
+    flags = []
+    for f in cflags or ():
+        flags.extend(f.split())
+    return flags
+
+
+ppc_target_has_altivec = c_compiler.try_compile(
+    body="""
+        #ifndef __ALTIVEC__
+        #error No AltiVec in the target baseline.
+        #endif""",
+    flags=ppc_baseline_probe_flags,
+    check_msg="whether the target baseline has AltiVec",
+    when=depends(target.cpu)(lambda cpu: cpu.startswith("ppc")),
+)
+set_config("PPC_TARGET_HAS_ALTIVEC", ppc_target_has_altivec)
+
+ppc_target_has_vsx = c_compiler.try_compile(
+    body="""
+        #ifndef __VSX__
+        #error No VSX in the target baseline.
+        #endif""",
+    flags=ppc_baseline_probe_flags,
+    check_msg="whether the target baseline has VSX",
+    when=depends(target.cpu)(lambda cpu: cpu.startswith("ppc")),
+)
+set_config("PPC_TARGET_HAS_VSX", ppc_target_has_vsx)
+
+ppc_target_has_crypto = c_compiler.try_compile(
+    body="""
+        #ifndef __CRYPTO__
+        #error No POWER8 crypto instructions in the target baseline.
+        #endif""",
+    flags=ppc_baseline_probe_flags,
+    check_msg="whether the target baseline has the POWER8 crypto instructions",
+    when=depends(target.cpu)(lambda cpu: cpu.startswith("ppc")),
+)
+set_config("PPC_TARGET_HAS_CRYPTO", ppc_target_has_crypto)
+
 # TARGET_XPCOM_ABI
 # ==============================================================
 
@@ -2713,7 +2760,7 @@ def security_hardening_cflags(
         # fstack-protector ------------------------------------
         # Enable only if hardening is not disabled and ASAN is
         # not on as ASAN will catch the crashes for us
-        if compiler_is_gccish and not asan:
+        if compiler_is_gccish and not asan and target.kernel != "AIX":
             flags.append("-fstack-protector-strong")
             ldflags.append("-fstack-protector-strong")
 
@@ -3163,11 +3210,16 @@ def llvm_tool(name):
     return llvm_tool
 
 
+@depends("--enable-compile-environment", target)
+def llvm_objdump_needed(compile_env, target):
+    return bool(compile_env) and target.kernel != "AIX"
+
+
 llvm_objdump = check_prog(
     "LLVM_OBJDUMP",
     llvm_tool("llvm-objdump"),
     what="llvm-objdump",
-    when="--enable-compile-environment",
+    when=llvm_objdump_needed,
     paths=clang_search_path,
 )
 

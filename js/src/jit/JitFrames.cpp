@@ -76,7 +76,13 @@ static inline int32_t ReadFrameInt32Slot(JitFrameLayout* fp, int32_t slot) {
 }
 
 static inline bool ReadFrameBooleanSlot(JitFrameLayout* fp, int32_t slot) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  // The slot holds a boolean spilled as an int32; a bool-sized read would
+  // see the zero high byte.
+  return *(int32_t*)AddressOfFrameSlot(fp, slot) != 0;
+#else
   return *(bool*)AddressOfFrameSlot(fp, slot);
+#endif
 }
 
 static uint32_t NumArgAndLocalSlots(const InlineFrameIterator& frame) {
@@ -1843,10 +1849,19 @@ Value SnapshotIterator::allocationValue(const RValueAllocation& alloc,
       return NullValue();
 
     case RValueAllocation::DOUBLE_REG:
+#if defined(JS_CODEGEN_PPC64)
+      return DoubleValue(fromRegister<double>(alloc.fpuReg().asDouble()));
+#else
       return DoubleValue(fromRegister<double>(alloc.fpuReg()));
+#endif
 
     case RValueAllocation::FLOAT32_REG:
+#if defined(JS_CODEGEN_PPC64)
+      return Float32Value(
+          float(fromRegister<double>(alloc.fpuReg().asDouble())));
+#else
       return Float32Value(fromRegister<float>(alloc.fpuReg()));
+#endif
 
     case RValueAllocation::FLOAT32_STACK:
       return Float32Value(ReadFrameFloat32Slot(fp_, alloc.stackOffset()));

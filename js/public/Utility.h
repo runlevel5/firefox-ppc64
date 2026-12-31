@@ -493,11 +493,18 @@ static inline void js_free(void* p) {
  * Note: Do not add a ; at the end of a use of JS_DECLARE_NEW_METHODS,
  * or the build will break.
  */
+#if defined(_AIX) && defined(__64BIT__)
+// AIX's 64-bit malloc returns 16-byte aligned blocks, but max_align_t is 8.
+#  define JS_MAX_NEW_ALIGNMENT 16
+#else
+#  define JS_MAX_NEW_ALIGNMENT alignof(max_align_t)
+#endif
+
 #define JS_DECLARE_NEW_METHODS(NEWNAME, ALLOCATOR, QUALIFIERS)              \
   template <class T, typename... Args>                                      \
   QUALIFIERS T* MOZ_HEAP_ALLOCATOR NEWNAME(Args&&... args) {                \
     static_assert(                                                          \
-        alignof(T) <= alignof(max_align_t),                                 \
+        alignof(T) <= JS_MAX_NEW_ALIGNMENT,                                 \
         "over-aligned type is not supported by JS_DECLARE_NEW_METHODS");    \
     void* memory = ALLOCATOR(sizeof(T));                                    \
     return MOZ_LIKELY(memory) ? new (memory) T(std::forward<Args>(args)...) \
@@ -516,7 +523,7 @@ static inline void js_free(void* p) {
   template <class T, typename... Args>                                         \
   QUALIFIERS T* MOZ_HEAP_ALLOCATOR NEWNAME(arena_id_t arena, Args&&... args) { \
     static_assert(                                                             \
-        alignof(T) <= alignof(max_align_t),                                    \
+        alignof(T) <= JS_MAX_NEW_ALIGNMENT,                                    \
         "over-aligned type is not supported by JS_DECLARE_NEW_ARENA_METHODS"); \
     void* memory = ALLOCATOR(arena, sizeof(T));                                \
     return MOZ_LIKELY(memory) ? new (memory) T(std::forward<Args>(args)...)    \

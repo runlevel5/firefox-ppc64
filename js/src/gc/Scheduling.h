@@ -862,9 +862,13 @@ class MemoryTracker {
     MemoryUse use() const;
 
    private:
-#  ifdef JS_64BIT
+#  if defined(JS_64BIT) && !defined(XP_AIX)
     // Pack this into a single word on 64 bit platforms.
     uintptr_t ptr_ : 56;
+    uintptr_t use_ : 8;
+#  elif defined(XP_AIX)
+    // AIX mmap and stack addresses use up to 60 bits.
+    uintptr_t ptr_;
     uintptr_t use_ : 8;
 #  else
     uintptr_t ptr_ : 32;

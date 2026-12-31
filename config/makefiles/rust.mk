@@ -118,7 +118,10 @@ ifndef rustflags_sancov
 # Never enable when coverage is enabled to work around https://github.com/rust-lang/rust/issues/90045.
 ifndef MOZ_CODE_COVERAGE
 ifeq (,$(findstring gkrust_gtest,$(RUST_LIBRARY_FILE)))
+# rustc's LTO cannot read rlib metadata from AIX big-format archives.
+ifneq (AIX,$(OS_ARCH))
 cargo_rustc_flags += -Clto$(if $(filter full,$(MOZ_LTO_RUST_CROSS)),=fat)
+endif
 endif
 # We need -Cembed-bitcode=yes for all crates when using -Clto.
 RUSTFLAGS += -Cembed-bitcode=yes
@@ -422,7 +425,7 @@ ifeq (WINNT,$(HOST_OS_ARCH))
 export $(cargo_host_linker_env_var):=$(topsrcdir)/build/cargo-host-linker.bat
 export $(cargo_linker_env_var):=$(topsrcdir)/build/cargo-linker.bat
 WRAP_HOST_LINKER_LIBPATHS:=$(HOST_LINKER_LIBPATHS_BAT)
-else
+else ifneq (AIX,$(OS_ARCH))
 export $(cargo_host_linker_env_var):=$(topsrcdir)/build/cargo-host-linker
 export $(cargo_linker_env_var):=$(topsrcdir)/build/cargo-linker
 WRAP_HOST_LINKER_LIBPATHS:=$(HOST_LINKER_LIBPATHS)

@@ -1266,12 +1266,23 @@ pub trait ByteOrder:
     /// assert_eq!(numbers_given, numbers_got);
     /// ```
     #[inline]
+    #[cfg(not(target_os = "aix"))]
     fn read_f64_into(src: &[u8], dst: &mut [f64]) {
         let dst = unsafe {
             const _: () = assert!(align_of::<u64>() <= align_of::<f64>());
             slice::from_raw_parts_mut(dst.as_mut_ptr() as *mut u64, dst.len())
         };
         Self::read_u64_into(src, dst);
+    }
+
+    // AIX aligns f64 to 4 bytes, so a [f64] can't be reinterpreted as [u64].
+    #[inline]
+    #[cfg(target_os = "aix")]
+    fn read_f64_into(src: &[u8], dst: &mut [f64]) {
+        assert_eq!(src.len(), 8 * dst.len());
+        for (d, s) in dst.iter_mut().zip(src.chunks_exact(8)) {
+            *d = Self::read_f64(s);
+        }
     }
 
     /// **DEPRECATED**.
@@ -1595,11 +1606,20 @@ pub trait ByteOrder:
     /// LittleEndian::read_f64_into(&bytes, &mut numbers_got);
     /// assert_eq!(numbers_given, numbers_got);
     /// ```
+    #[cfg(not(target_os = "aix"))]
     fn write_f64_into(src: &[f64], dst: &mut [u8]) {
         let src = unsafe {
             slice::from_raw_parts(src.as_ptr() as *const u64, src.len())
         };
         Self::write_u64_into(src, dst);
+    }
+
+    #[cfg(target_os = "aix")]
+    fn write_f64_into(src: &[f64], dst: &mut [u8]) {
+        assert_eq!(8 * src.len(), dst.len());
+        for (s, d) in src.iter().zip(dst.chunks_exact_mut(8)) {
+            Self::write_f64(d, *s);
+        }
     }
 
     /// Converts the given slice of unsigned 16 bit integers to a particular
@@ -2114,10 +2134,7 @@ impl ByteOrder for BigEndian {
     fn from_slice_f64(numbers: &mut [f64]) {
         if cfg!(target_endian = "little") {
             for n in numbers {
-                unsafe {
-                    let int = *(n as *const f64 as *const u64);
-                    *n = *(&int.to_be() as *const u64 as *const f64);
-                }
+                *n = f64::from_bits(n.to_bits().to_be());
             }
         }
     }
@@ -2292,10 +2309,7 @@ impl ByteOrder for LittleEndian {
     fn from_slice_f64(numbers: &mut [f64]) {
         if cfg!(target_endian = "big") {
             for n in numbers {
-                unsafe {
-                    let int = *(n as *const f64 as *const u64);
-                    *n = *(&int.to_le() as *const u64 as *const f64);
-                }
+                *n = f64::from_bits(n.to_bits().to_le());
             }
         }
     }

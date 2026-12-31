@@ -11,6 +11,7 @@
 #include "builtin/String.h"
 #include "gc/Cell.h"
 #include "gc/GC.h"
+#include "jit/ABIFunctions.h"
 #include "jit/AtomicOperations.h"
 #include "jit/BaselineIC.h"
 #include "jit/CalleeToken.h"
@@ -94,6 +95,10 @@ struct ReturnTypeToDataType<T*> {
 // Convert argument types to properties of the argument known by the jit.
 template <class T>
 struct TypeToArgProperties {
+#ifdef XP_AIX
+  static_assert(!IsAggregateV<T> || sizeof(T) >= sizeof(void*),
+                "AIX left-justifies small aggregates in GPRs");
+#endif
   static const uint32_t result =
       (sizeof(T) <= sizeof(void*) ? VMFunctionData::Word
                                   : VMFunctionData::Double);
@@ -1229,6 +1234,13 @@ bool GlobalDeclInstantiationFromIon(JSContext* cx, HandleScript script,
   GCThingIndex lastFun = GET_GCTHING_INDEX(pc);
 
   return GlobalOrEvalDeclInstantiation(cx, envChain, script, lastFun);
+}
+
+bool GlobalOrEvalDeclInstantiationFromJit(JSContext* cx, HandleObject envChain,
+                                          HandleScript script,
+                                          uint32_t lastFun) {
+  return GlobalOrEvalDeclInstantiation(cx, envChain, script,
+                                       GCThingIndex(lastFun));
 }
 
 bool InitFunctionEnvironmentObjects(JSContext* cx, BaselineFrame* frame) {
@@ -2512,8 +2524,9 @@ JSString* TypeOfNameObject(JSObject* obj, JSRuntime* rt) {
   return TypeName(type, *rt->commonNames);
 }
 
-bool TypeOfEqObject(JSObject* obj, TypeofEqOperand operand) {
+bool TypeOfEqObject(JSObject* obj, uint32_t rawOperand) {
   AutoUnsafeCallWithABI unsafe;
+  auto operand = TypeofEqOperand::fromRawValue(uint8_t(rawOperand));
   bool result = js::TypeOfObject(obj) == operand.type();
   if (operand.compareOp() == JSOp::Ne) {
     result = !result;

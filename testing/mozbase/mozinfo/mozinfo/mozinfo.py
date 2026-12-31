@@ -107,6 +107,11 @@ elif system == "Darwin":
 elif sys.platform in ("solaris", "sunos5"):
     info["os"] = "unix"  # community builds
     os_version = version = sys.platform
+elif system == "AIX":
+    info["os"] = "unix"  # community builds
+    # uname -v/-r report the major/minor release, e.g. "7" and "3".
+    os_version = f"{platform.version()}.{platform.release()}"
+    version = f"AIX {os_version}"
 else:
     os_version = version = unknown
 

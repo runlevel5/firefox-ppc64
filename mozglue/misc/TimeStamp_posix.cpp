@@ -11,7 +11,9 @@
 // obtained with this API; see TimeDuration::Resolution;
 //
 
-#include <sys/syscall.h>
+#if defined(XP_LINUX) || defined(ANDROID)
+#  include <sys/syscall.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #include <string.h>

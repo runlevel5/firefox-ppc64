@@ -107,11 +107,14 @@ with only_when(moz_use_pthreads):
         compiler=c_compiler,
     )
 
-    @depends(pthread_flags, compilation_flags)
-    def add_pthread_linker_flags(pthread_flags, compilation_flags):
+    @depends(pthread_flags, compilation_flags, linker_flags, target)
+    def add_pthread_linker_flags(pthread_flags, compilation_flags, linker_flags, target):
         # Handle compilation flags update
         compilation_flags.cflags.extend(pthread_flags.cflags)
         compilation_flags.cxxflags.extend(pthread_flags.cflags)
+        # AIX GCC only links the thread-enabled libstdc++ with -pthread.
+        if target.kernel == "AIX":
+            linker_flags.ldflags.extend(pthread_flags.cflags)
 
     set_config("MOZ_USE_PTHREADS", True)
 

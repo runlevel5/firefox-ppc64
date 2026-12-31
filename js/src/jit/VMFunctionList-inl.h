@@ -214,7 +214,7 @@ namespace jit {
   _(GetPrototypeOf, js::jit::GetPrototypeOf)                                   \
   _(GetSparseElementHelper, js::GetSparseElementHelper)                        \
   _(GlobalDeclInstantiationFromIon, js::jit::GlobalDeclInstantiationFromIon)   \
-  _(GlobalOrEvalDeclInstantiation, js::GlobalOrEvalDeclInstantiation)          \
+  _(GlobalOrEvalDeclInstantiation, js::jit::GlobalOrEvalDeclInstantiationFromJit) \
   _(HandleDebugTrap, js::jit::HandleDebugTrap)                                 \
   _(ImplicitThisOperation, js::ImplicitThisOperation)                          \
   _(ImportMetaOperation, js::ImportMetaOperation)                              \

@@ -527,6 +527,8 @@ def split_triplet(triplet, allow_wasi=False):
         canonical_os = canonical_kernel = "OpenBSD"
     elif os.startswith("solaris"):
         canonical_os = canonical_kernel = "SunOS"
+    elif os.startswith("aix"):
+        canonical_os = canonical_kernel = "AIX"
     elif os.startswith("wasi") and allow_wasi:
         canonical_os = canonical_kernel = "WASI"
     else:
@@ -973,6 +975,15 @@ def target_is_solaris(target):
 
 
 set_define("XP_SOLARIS", target_is_solaris)
+
+
+@depends(target)
+def target_is_aix(target):
+    if target.kernel == "AIX":
+        return True
+
+
+set_define("XP_AIX", target_is_aix)
 
 
 @depends(target)

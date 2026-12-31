@@ -1223,6 +1223,16 @@ class FunctionCompiler {
     return ins;
   }
 
+  // Where null checks can't be folded into memory accesses, check explicitly
+  // and return the checked definition, which the accesses must then use.
+  [[nodiscard]] MDefinition* nullCheckForAccess(MDefinition* ref) {
+    MaybeRefType type = ref->wasmRefType();
+    if (SignalNullChecks || (type.isSome() && !type.value().isNullable())) {
+      return ref;
+    }
+    return refAsNonNull(ref);
+  }
+
   [[nodiscard]] bool brOnNull(uint32_t relativeDepth, const DefVector& values,
                               const ResultType& type, MDefinition* condition,
                               BranchHint branchHint) {
@@ -1498,6 +1508,17 @@ class FunctionCompiler {
             : (Instance::offsetInData(
                   codeMeta().offsetOfMemoryInstanceData(memoryIndex) +
                   offsetof(MemoryInstanceData, boundsCheckLimit)));
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    // boundsCheckLimit is a pointer-sized (uintptr_t) instance field. A 32-bit
+    // load of it must read the low 32 bits, which live at offset+4 on
+    // big-endian; loading at the field offset would read the always-zero high
+    // word, making every access look out-of-bounds (asm.js, which uses explicit
+    // bounds checks rather than huge-memory guard pages, then returns 0 and
+    // drops stores).
+    if (type == MIRType::Int32) {
+      offset += sizeof(uint32_t);
+    }
+#endif
     AliasSet aliases = !codeMeta().memories[memoryIndex].canMovingGrow()
                            ? AliasSet::None()
                            : AliasSet::Load(AliasSet::WasmHeapMeta);
@@ -2182,10 +2203,13 @@ class FunctionCompiler {
                  ? constantI64(int64_t(table.initialLength()))
                  : constantI32(int32_t(table.initialLength()));
     }
-    return loadTableField(tableIndex, offsetof(TableInstanceData, length),
-                          table.addressType() == AddressType::I64
-                              ? MIRType::Int64
-                              : MIRType::Int32);
+    // The length is a uint64_t; a 32-bit load must read its low word, which is
+    // at +4 on big-endian (TableLength32ByteOffset()).
+    bool is64 = table.addressType() == AddressType::I64;
+    return loadTableField(
+        tableIndex,
+        is64 ? offsetof(TableInstanceData, length) : TableLength32ByteOffset(),
+        is64 ? MIRType::Int64 : MIRType::Int32);
   }
 
   MDefinition* loadTableElements(uint32_t tableIndex) {
@@ -5258,6 +5282,11 @@ class FunctionCompiler {
   [[nodiscard]] MDefinition* getWasmArrayObjectNumElements(
       MDefinition* arrayObject) {
     MOZ_ASSERT(arrayObject->type() == MIRType::WasmAnyRef);
+
+    arrayObject = nullCheckForAccess(arrayObject);
+    if (!arrayObject) {
+      return nullptr;
+    }
 
     auto* numElements = MWasmLoadField::New(
         alloc(), arrayObject, nullptr, WasmArrayObject::offsetOfNumElements(),
@@ -8971,6 +9000,10 @@ bool FunctionCompiler::emitStructSet() {
   }
 
   // Check for null is done at writeValueToStructField.
+  structObject = nullCheckForAccess(structObject);
+  if (!structObject) {
+    return false;
+  }
 
   // And fill in the field.
   const StructType& structType = (*codeMeta().types)[typeIndex].structType();
@@ -8993,6 +9026,10 @@ bool FunctionCompiler::emitStructGet(FieldWideningOp wideningOp) {
   }
 
   // Check for null is done at readValueFromStructField.
+  structObject = nullCheckForAccess(structObject);
+  if (!structObject) {
+    return false;
+  }
 
   // And fetch the data.
   const StructType& structType = (*codeMeta().types)[typeIndex].structType();
@@ -11631,7 +11668,7 @@ bool js::wasm::IonPlatformSupport() {
 #if defined(JS_CODEGEN_X64) || defined(JS_CODEGEN_X86) ||       \
     defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_MIPS64) ||    \
     defined(JS_CODEGEN_ARM64) || defined(JS_CODEGEN_LOONG64) || \
-    defined(JS_CODEGEN_RISCV64)
+    defined(JS_CODEGEN_RISCV64) || defined(JS_CODEGEN_PPC64)
   return true;
 #else
   return false;
