@@ -3788,7 +3788,8 @@ void MacroAssembler::outOfLineTruncateSlow(FloatRegister src, Register dest,
 
 #if defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_ARM64) ||     \
     defined(JS_CODEGEN_MIPS32) || defined(JS_CODEGEN_MIPS64) || \
-    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64)
+    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64) || \
+    defined(JS_CODEGEN_PPC64)
   ScratchDoubleScope fpscratch(*this);
   if (widenFloatToDouble) {
     convertFloat32ToDouble(src, fpscratch);
@@ -3827,7 +3828,8 @@ void MacroAssembler::outOfLineTruncateSlow(FloatRegister src, Register dest,
 
 #if defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_ARM64) ||     \
     defined(JS_CODEGEN_MIPS32) || defined(JS_CODEGEN_MIPS64) || \
-    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64)
+    defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64) || \
+    defined(JS_CODEGEN_PPC64)
   // Nothing
 #elif defined(JS_CODEGEN_X86) || defined(JS_CODEGEN_X64)
   if (widenFloatToDouble) {
@@ -4524,7 +4526,15 @@ void MacroAssembler::callWithABINoProfiler(void* fun, ABIType result,
   }
 #endif
 
+#if defined(JS_CODEGEN_PPC64) && defined(_CALL_ELF) && _CALL_ELF == 1
+  // ELFv1: |fun| is a C function pointer, i.e. the address of a 24-byte
+  // descriptor, not a code entry. Route through the PPC64 descriptor dance
+  // rather than jumping to the descriptor as code (which call(ImmPtr) would do).
+  movePtr(ImmPtr(fun), SecondScratchReg);
+  callABIDescriptorELFv1(SecondScratchReg);
+#else
   call(ImmPtr(fun));
+#endif
 
   callWithABIPost(stackAdjust, result);
 
@@ -4951,7 +4961,9 @@ void MacroAssembler::branchIfNotRegExpInstanceOptimizable(
 void MacroAssembler::loadRegExpLastIndex(Register regexp, Register string,
                                          Register lastIndex,
                                          Label* notFoundZeroLastIndex) {
-  Address flagsSlot(regexp, RegExpObject::offsetOfFlags());
+  // The flags are a boxed Int32Value tested with 32-bit loads; address the
+  // payload word (see RegExpObject::offsetOfFlagsForJit32).
+  Address flagsSlot(regexp, RegExpObject::offsetOfFlagsForJit32());
   Address lastIndexSlot(regexp, RegExpObject::offsetOfLastIndex());
   Address stringLength(string, JSString::offsetOfLength());
 
@@ -5339,6 +5351,9 @@ static void MoveDataBlock(MacroAssembler& masm, Register base, int32_t from,
 #  elif defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_MIPS64) || \
       defined(JS_CODEGEN_RISCV64)
   ScratchRegisterScope scratch(masm);
+#  elif defined(JS_CODEGEN_PPC64)
+  UseScratchRegisterScope temps(masm);
+  Register scratch = temps.Acquire();
 #  elif !defined(JS_CODEGEN_NONE)
   const Register scratch = ScratchReg;
 #  else
@@ -5381,6 +5396,8 @@ static ReturnCallTrampolineData MakeReturnCallTrampoline(MacroAssembler& masm) {
     AutoForbidPoolsAndNops afp(&masm, 1);
 #  elif defined(JS_CODEGEN_RISCV64)
     BlockTrampolinePoolScope block_trampoline_pool(&masm, 1);
+#  elif defined(JS_CODEGEN_PPC64)
+    masm.enterNoPool(1);
 #  endif
 
     // Build simple trampoline code: load the instance slot from the frame,
@@ -5396,6 +5413,9 @@ static ReturnCallTrampolineData MakeReturnCallTrampoline(MacroAssembler& masm) {
         WasmStackAlignment));
 
     masm.wasmMarkCallAsSlow();
+#  if defined(JS_CODEGEN_PPC64)
+    masm.leaveNoPool();
+#  endif
   }
 
   masm.loadPtr(
@@ -5482,6 +5502,11 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
   masm.loadPtr(Address(FramePointer, wasm::Frame::callerFPOffset()), tempForFP);
   masm.loadPtr(Address(FramePointer, wasm::Frame::returnAddressOffset()),
                tempForRA);
+#  ifdef JS_CODEGEN_PPC64
+  // PPC64's LR is not a GPR, so WasmTailCallRAScratchReg is a normal GPR
+  // (r14). The unwinder reads the return address from LR from here on.
+  masm.xs_mtlr(tempForRA);
+#  endif
   masm.append(wasm::CodeRangeUnwindInfo::RestoreFpRa, masm.currentOffset());
   bool copyCallerSlot = oldSlotsAndStackArgBytes != newSlotsAndStackArgBytes;
   if (copyCallerSlot) {
@@ -5650,6 +5675,12 @@ static void CollapseWasmFrameSlow(MacroAssembler& masm,
 #  ifdef JS_USE_LINK_REGISTER
   masm.freeStack(reserved);
   // RA is already in its place, just move stack.
+#  ifdef JS_CODEGEN_PPC64
+  // PPC64's LR is not a GPR, so WasmTailCallRAScratchReg is a normal GPR
+  // (r14). We must explicitly move the trampoline address to LR so the
+  // callee returns to the trampoline.
+  masm.xs_mtlr(tempForRA);
+#  endif
   masm.addToStackPtr(Imm32(framePushedAtStart + newArgDest));
 #  else
   // Push RA to new frame: store RA, restore temp, and move stack.
@@ -7426,6 +7457,8 @@ void MacroAssembler::emitPreBarrierFastPath(JSRuntime* rt, MIRType type,
   as_sll_d(temp1, temp1, temp3);
 #elif JS_CODEGEN_RISCV64
   sll(temp1, temp1, temp3);
+#elif JS_CODEGEN_PPC64
+  as_sld(temp1, temp1, temp3);
 #elif JS_CODEGEN_WASM32
   MOZ_CRASH();
 #elif JS_CODEGEN_NONE
@@ -7541,6 +7574,14 @@ void MacroAssembler::debugAssertCanonicalInt32(Register r) {
 #    if defined(JS_CODEGEN_X64) || defined(JS_CODEGEN_ARM64)
     Label ok;
     branchPtr(Assembler::BelowOrEqual, r, ImmWord(UINT32_MAX), &ok);
+    breakpoint();
+    bind(&ok);
+#    elif defined(JS_CODEGEN_PPC64)
+    Label ok;
+    UseScratchRegisterScope temps(asMasm());
+    Register scratch = temps.Acquire();
+    move32SignExtendToPtr(r, scratch);
+    branchPtr(Assembler::Equal, r, scratch, &ok);
     breakpoint();
     bind(&ok);
 #    elif defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_LOONG64)
@@ -8887,6 +8928,13 @@ void MacroAssembler::orderedHashTableLookup(Register setOrMapObj,
   bind(&ok);
 #endif
 
+#if defined(JS_CODEGEN_PPC64)
+  // The hash is a uint32 but may be held sign-extended: a MoveGroup may have
+  // loaded it algebraically as an Int32, and prepareHashBigInt's mul32 leaves
+  // its result sign-extended. Clear the upper bits so the 32-bit HashNumber
+  // passed to Assert{Map,Set}ObjectHash is zero-extended as the ABI requires.
+  as_rldicl(hash, hash, 0, 32);
+#endif
 #ifdef DEBUG
   PushRegsInMask(LiveRegisterSet(RegisterSet::Volatile()));
 

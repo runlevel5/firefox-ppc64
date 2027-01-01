@@ -61,11 +61,23 @@ static constexpr MemoryBarrierBits MembarFull =
 
 // Standard sets of barrier bits for atomic loads and stores.
 // See http://gee.cs.oswego.edu/dl/jmm/cookbook.html for more.
+#ifdef JS_CODEGEN_PPC64
+// POWER is not multi-copy atomic, so a load needs a full barrier (sync) to be
+// sequentially consistent, not only a store. Put the full barrier before the
+// access, like the PPC64 ABI mapping of the C++ atomics, because JIT code and
+// C++ code access the same memory: a C++ store has no full barrier after it.
+static constexpr MemoryBarrierBits MembarBeforeLoad = MembarFull;
+static constexpr MemoryBarrierBits MembarAfterLoad =
+    MembarLoadLoad | MembarLoadStore;
+static constexpr MemoryBarrierBits MembarBeforeStore = MembarFull;
+static constexpr MemoryBarrierBits MembarAfterStore = MembarNobits;
+#else
 static constexpr MemoryBarrierBits MembarBeforeLoad = MembarNobits;
 static constexpr MemoryBarrierBits MembarAfterLoad =
     MembarLoadLoad | MembarLoadStore;
 static constexpr MemoryBarrierBits MembarBeforeStore = MembarStoreStore;
 static constexpr MemoryBarrierBits MembarAfterStore = MembarStoreLoad;
+#endif
 
 struct Synchronization {
   const MemoryBarrierBits barrierBefore;
